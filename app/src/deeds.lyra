@@ -1,0 +1,194 @@
+// What the windows ask for, one after the other, and how it is said to TDLib.
+func room(id) { let c = rooms[str(id)]; if c != none { return c }; let n = str(id).number(); if n == none { throw t("This chat is not there") }; if n > 0 { td("createPrivateChat", [user_id: n, force: false]) } else { td("getChat", [chat_id: n]) }; let r = rooms[str(id)]; if r == none { throw t("This chat is not there") }; return r }
+func msgs_(r) { return (r?.messages ?? []).filter({ it != none }) }
+func words_(s) { return ["@type": "formattedText", text: s, entities: []] }
+/// What was written: people that are called, and **bold**, __italic__, ~~struck~~, ||hidden|| and `code`.
+func written(s, tags_ = []) {
+    let e = []
+    for g in tags_ { let k = "@" + g.name; let i = s.index(k); if i != none { e.add(["@type": "textEntity", offset: len16(s.slice(0, i)), length: len16(k), type: ["@type": "textEntityTypeMentionName", user_id: g.id.number()]]) } }
+    let f = ["@type": "formattedText", text: s, entities: e]
+    if s.has("**") or s.has("__") or s.has("~~") or s.has("||") or s.has("`") { return try td("parseMarkdown", [text: f]) ?? f }
+    return f
+}
+func toAnswer(w) { return w.reply == none or w.reply == "" ? none : w.replyIn != none and w.replyIn != w.chat ? ["@type": "inputMessageReplyToExternalMessage", chat_id: w.replyIn.number(), message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] : ["@type": "inputMessageReplyToMessage", message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] }
+func put(w, content) { return td("sendMessage", [chat_id: w.chat.number(), topic_id: none, reply_to: toAnswer(w), options: none, reply_markup: none, input_message_content: content]) }
+func local_(p) { return ["@type": "inputFileLocal", path: files.path(p)] }
+func fileOf(x, w) {
+    let p = files.path(x.path); let k = fileKind(p.ext); let cap = written(x.text ?? "", w.mentions ?? []); let as_ = x.as ?? "auto"
+    if as_ == "auto" and k == "image" and p.ext != "gif" and (files.info(p)?.size ?? 0) < 10000000 { let a = try pictures.about(p); return ["@type": "inputMessagePhoto", photo: ["@type": "inputPhoto", photo: local_(p), thumbnail: none, video: none, added_sticker_file_ids: [], width: a?.w ?? 0, height: a?.h ?? 0], caption: cap, show_caption_above_media: false, self_destruct_type: none, has_spoiler: false] }
+    if as_ == "auto" and k == "video" { let a = film_(p); return ["@type": "inputMessageVideo", video: ["@type": "inputVideo", video: local_(p), thumbnail: none, cover: none, start_timestamp: 0, added_sticker_file_ids: [], duration: a[2], width: a[0], height: a[1], supports_streaming: true], caption: cap, show_caption_above_media: false, self_destruct_type: none, has_spoiler: false] }
+    if as_ == "auto" and p.ext == "gif" { let a = try pictures.about(p); return ["@type": "inputMessageAnimation", animation: ["@type": "inputAnimation", animation: local_(p), thumbnail: none, added_sticker_file_ids: [], duration: 0, width: a?.w ?? 0, height: a?.h ?? 0], caption: cap, show_caption_above_media: false, has_spoiler: false] }
+    if as_ == "auto" and k == "audio" { return ["@type": "inputMessageAudio", audio: ["@type": "inputAudio", audio: local_(p), album_cover_thumbnail: none, duration: film_(p)[2], title: p.stem, performer: ""], caption: cap] }
+    return ["@type": "inputMessageDocument", document: ["@type": "inputDocument", document: local_(p), thumbnail: none, disable_content_type_detection: as_ == "file"], caption: cap]
+}
+/// How wide, how high and how long a film is.
+func film_(p) { let r = try process.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", p]); let j = try (r?.out ?? "").json(); let s = at_(j?.streams, 0); return [s?.width ?? 0, s?.height ?? 0, round(str(j?.format?.duration ?? 0).number() ?? 0)] }
+
+func fits(c, which) {
+    let k = kindOf(c)
+    return which == "unread" ? c.unread_count > 0 or c.is_marked_as_unread : which == "people" ? k == "person" : which == "groups" ? k == "group" : which == "channels" ? k == "channel" : true
+}
+func chatsOf(which, n) {
+    let list = which == "archived" ? "archive" : which.starts("f") ? which : "main"
+    let l = []; for k, c in rooms { if c.spots[list] != none and fits(c, which) { l.add(c) } }
+    return l.sortedWith(l.map({ it.spots[list].n }), down: true).take(n).map({ rowOf(it) })
+}
+func history(w) {
+    let id = w.chat.number(); let l = []; let n = w.limit ?? 50; var whole = false
+    if w.around != none { let r = msgs_(td("getChatHistory", [chat_id: id, from_message_id: w.around.number(), offset: -floor(n / 2), limit: n, only_local: false])); l.addAll(r) }
+    else if w.after != none { l.addAll(msgs_(td("getChatHistory", [chat_id: id, from_message_id: w.after, offset: 1 - n, limit: n, only_local: false])).filter({ it.id > w.after })) }
+    else {
+        // TDLib gives as many as it has at hand, and more when it is asked again
+        var from = w.before ?? 0
+        for i in 0..8 { let r = msgs_(td("getChatHistory", [chat_id: id, from_message_id: from, offset: 0, limit: n, only_local: false])).filter({ from == 0 or it.id < from }); if r.empty { whole = true; break }; l.addAll(r); from = r.last.id; if l.count >= n * 0.6 { break } }
+    }
+    let last = rooms[w.chat]?.last_message?.id ?? 0; let o = l.reversed()
+    return [messages: o.map({ msgOf(it) }), more: not whole, whole: whole, later: not o.empty and o.last.id < last and (w.around != none or w.after != none)]
+}
+func membersOf(c) {
+    let k = c.type; var l = []; var about = ""; var link = none; var made = 0; var n = 0
+    if k.basic_group_id != none { let f = td("getBasicGroupFullInfo", [basic_group_id: k.basic_group_id]); l = f.members; about = f.description; link = f.invite_link?.invite_link; n = l.count }
+    else { let f = td("getSupergroupFullInfo", [supergroup_id: k.supergroup_id]); about = f.description; link = f.invite_link?.invite_link; n = f.member_count; made = supers[str(k.supergroup_id)]?.date ?? 0; if f.can_get_members { l = (try td("getSupergroupMembers", [supergroup_id: k.supergroup_id, filter: ["@type": "supergroupMembersFilterRecent"], offset: 0, limit: 200]))?.members ?? [] } }
+    let people = l.map({ m in let s = speaker(m.member_id); let u = users[s.id]; let j = m.status["@type"].after("chatMemberStatus"); s.merge([me: s.id == self_, admin: j in ["Creator", "Administrator"], chief: j == "Creator", handle: handle(u), saved: u?.is_contact == true, away: j in ["Left", "Banned"]]) }).filter({ not it.away })
+    let rank = { p in (p.me ? 0 : p.chief ? 1 : p.admin ? 2 : 3) }
+    return [id: str(c.id), name: c.title, about: about, link: link, made: made, count: max(n, people.count), people: people.sortedWith(people.map({ rank(it) })), admin: isAdmin(c), mayChange: may(c, "can_change_info"), mayAdd: may(c, "can_invite_users"), in: inIt(c), handle: rowOf(c).handle, real: rowOf(c).real]
+}
+func muteFor(w) { let c = room(w.chat); let n = c.notification_settings.copy(); n.use_default_mute_for = false; n.mute_for = w.till == 0 ? 0 : w.till < 0 ? 2147483647 : max(1, w.till - floor(now())); return td("setChatNotificationSettings", [chat_id: c.id, notification_settings: n]) }
+/// All that came is read, when one looks at it.
+func readNow(id) { let c = rooms[id]; if c == none { return }; if c.is_marked_as_unread { try td("toggleChatIsMarkedAsUnread", [chat_id: c.id, is_marked_as_unread: false]) }; if c.last_message != none and (c.unread_count > 0 or c.unread_mention_count > 0) { try td("viewMessages", [chat_id: c.id, message_ids: [c.last_message.id], source: ["@type": "messageSourceChatHistory"], force_read: true]); if c.unread_mention_count > 0 { try td("readAllChatMentions", [chat_id: c.id]) } } }
+func peopleOf(ids) { return ids.map({ users[str(it)] }).filter({ it != none }).map({ personOf(it) }) }
+func withChat(o) { let r = rooms[o.chat]; let x = r == none ? none : rowOf(r); return o.merge([name: x?.name ?? "", pic: x?.pic ?? "", tint: x?.tint ?? 0]) }
+func stickerOf(s, liked = false) { let f = s.format["@type"] == "stickerFormatWebp" ? s.sticker : pic_(s.thumbnail) ?? s.sticker; let p = here_(f); if p == "" { want(f, 5) }; return [hash: str(s.sticker.id), send: s.sticker.id, w: s.width, h: s.height, emoji: s.emoji, fid: f.id, path: p, liked: liked] }
+let RULES = [seen: "ShowStatus", pic: "ShowProfilePhoto", phone: "ShowPhoneNumber", bio: "ShowBio", forward: "ShowLinkInForwardedMessages", calls: "AllowCalls", add: "AllowChatInvites", find: "AllowFindingByPhoneNumber"]
+
+func ask(what, w = [:]) {
+    match what {
+        "chat" { return rowOf(room(w.chat)) }
+        "find" {
+            let ids = (try td("searchChats", [query: w.text, type_filter: none, limit: 40]))?.chat_ids ?? []; let l = ids.map({ rooms[str(it)] }).filter({ it != none })
+            let r = [chats: l.map({ rowOf(it) }), people: [], world: [], messages: []]; let had = r.chats.map({ it.id })
+            r.people = peopleOf((try td("searchContacts", [query: w.text, limit: 30]))?.user_ids ?? []).filter({ not (it.id in had) })
+            if w.text.count > 3 { let more = (try td("searchPublicChats", [query: w.text, type_filter: none]))?.chat_ids ?? []; let seen = had + r.people.map({ it.id }); r.world = more.map({ rooms[str(it)] }).filter({ it != none and not (str(it.id) in seen) }).map({ rowOf(it) }) }
+            r.messages = ask("search", [text: w.text]); return r
+        }
+        "messages" { room(w.chat); return history(w) }
+        "message" { return msgOf(td("getMessage", [chat_id: w.chat.number(), message_id: w.id.number()])) }
+        "pinned" { return msgs_(td("searchChatMessages", [chat_id: w.chat.number(), topic_id: none, query: "", sender_id: none, from_message_id: 0, offset: 0, limit: 20, filter: ["@type": "searchMessagesFilterPinned"]])).map({ msgOf(it) }) }
+        "group", "channel" { return membersOf(room(w.chat)) }
+        "people" { return peopleOf(td("getContacts").user_ids).sorted(by: "name") }
+        "search" {
+            if w.chat != none { return msgs_(td("searchChatMessages", [chat_id: w.chat.number(), topic_id: none, query: w.text, sender_id: none, from_message_id: 0, offset: 0, limit: 100, filter: none])).map({ msgOf(it, true) }) }
+            return msgs_(td("searchMessages", [chat_list: none, query: w.text, offset: "", limit: 40, filter: none, chat_type_filter: none, min_date: 0, max_date: 0])).map({ withChat(msgOf(it, true)) })
+        }
+        "send" { let r = put(w, ["@type": "inputMessageText", text: written(w.text, w.mentions ?? []), link_preview_options: w.bare == true ? ["@type": "linkPreviewOptions", is_disabled: true, url: "", force_small_media: false, force_large_media: false, show_above_text: false] : none, clear_draft: true]); return str(r.id) }
+        "edit" { let m = msg_(w.id); let f = written(w.text, w.mentions ?? []); return m == none or m.kind == "text" ? td("editMessageText", [chat_id: w.chat.number(), message_id: w.id.number(), reply_markup: none, input_message_content: ["@type": "inputMessageText", text: f, link_preview_options: none, clear_draft: false]]) : td("editMessageCaption", [chat_id: w.chat.number(), message_id: w.id.number(), reply_markup: none, caption: f, show_caption_above_media: false]) }
+        "words" { let m = msg_(w.id); if (m?.full?.entities ?? []).empty { return m?.text ?? "" }; return (try td("getMarkdownText", [text: m.full]))?.text ?? m.text }
+        "files" {
+            let l = w.files.map({ fileOf(it, w) }); let row_ = { it["@type"] in ["inputMessagePhoto", "inputMessageVideo"] }
+            if l.count > 1 and l.all({ row_(it) }) { for part in l.chunks(10) { if part.count == 1 { put(w, part[0]) } else { td("sendMessageAlbum", [chat_id: w.chat.number(), topic_id: none, reply_to: toAnswer(w), options: none, input_message_contents: part]) } }; return none }
+            for x in l { put(w, x) }; return none
+        }
+        "voice" {
+            let to = w.path.beforeLast(".") + ".ogg"; let r = process.run(["ffmpeg", "-y", "-v", "error", "-i", files.path(w.path), "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", files.path(to)])
+            if r.code != 0 { throw t("The voice message could not be prepared") }
+            put(w, ["@type": "inputMessageVoiceNote", voice_note: ["@type": "inputVoiceNote", voice_note: local_(to), duration: max(1, round(w.secs)), waveform: unwave(w.wave)], caption: none, self_destruct_type: none]); return none
+        }
+        "poll" { return put(w, ["@type": "inputMessagePoll", question: words_(w.name), options: w.options.map({ ["@type": "inputPollOption", text: words_(it), media: none] }), description: words_(""), media: none, is_anonymous: not w.open, allows_multiple_answers: w.many, allows_revoting: true, members_only: false, country_codes: [], shuffle_options: false, hide_results_until_closes: false, type: ["@type": "inputPollTypeRegular", allow_adding_options: false], open_period: 0, close_date: 0, is_closed: false]) }
+        "place" { let at_ = ["@type": "location", latitude: w.lat, longitude: w.lon, horizontal_accuracy: 0]; return put(w, (w.name ?? "") == "" ? ["@type": "inputMessageLocation", location: at_] : ["@type": "inputMessageVenue", venue: ["@type": "venue", location: at_, title: w.name, address: w.text ?? "", provider: "", id: "", type: ""]]) }
+        "cards" { for id in w.ids { let u = users[id]; if u != none { put(w, ["@type": "inputMessageContact", contact: ["@type": "contact", phone_number: u.phone_number, first_name: u.first_name, last_name: u.last_name, vcard: "", user_id: u.id]]) } }; return none }
+        "sticker" { return put(w, ["@type": "inputMessageSticker", sticker: ["@type": "inputSticker", sticker: ["@type": "inputFileId", id: w.send], thumbnail: none, width: w.w, height: w.h], emoji: w.emoji]) }
+        "stickers" {
+            if w.pack != none { return td("getStickerSet", [set_id: w.pack]).stickers.map({ stickerOf(it) }) }
+            let l = td("getFavoriteStickers").stickers.map({ stickerOf(it, true) }); let had = l.map({ it.hash }); return l + td("getRecentStickers", [is_attached: false]).stickers.map({ stickerOf(it) }).filter({ not (it.hash in had) })
+        }
+        "packs" { return td("getInstalledStickerSets", [sticker_type: ["@type": "stickerTypeRegular"]]).sets.map({ [id: str(it.id), name: it.title] }) }
+        "likesticker" { let f = ["@type": "inputFileId", id: w.hash.number()]; return td(w.on ? "addFavoriteSticker" : "removeFavoriteSticker", [sticker: f]) }
+        "read" { readNow(w.chat); return none }
+        "unread" { return td("toggleChatIsMarkedAsUnread", [chat_id: w.chat.number(), is_marked_as_unread: true]) }
+        "pin" { return td("toggleChatIsPinned", [chat_list: listOf(w.list ?? "main"), chat_id: w.chat.number(), is_pinned: w.on]) }
+        "mute" { return muteFor(w) }
+        "archive" { return td("addChatToList", [chat_id: w.chat.number(), chat_list: listOf(w.on ? "archive" : "main")]) }
+        "clear" { return td("deleteChatHistory", [chat_id: w.chat.number(), remove_from_chat_list: false, revoke: w.all == true]) }
+        "remove" { return td("deleteChatHistory", [chat_id: w.chat.number(), remove_from_chat_list: true, revoke: w.all == true]) }
+        "leave" { td("leaveChat", [chat_id: w.chat.number()]); try td("deleteChatHistory", [chat_id: w.chat.number(), remove_from_chat_list: true, revoke: false]); return none }
+        "enter" { let r = td("joinChat", [chat_id: w.chat.number()]); if r["@type"] == "chatJoinResultRequestSent" { hint_(t("The admins have to let you in")) }; return none }
+        "timer" { return td("setChatMessageAutoDeleteTime", [chat_id: w.chat.number(), message_auto_delete_time: w.secs]) }
+        "delete" { return td("deleteMessages", [chat_id: w.chat.number(), message_ids: w.ids.map({ it.number() }), revoke: w.all]) }
+        "react" { return td(w.on ? "addMessageReaction" : "removeMessageReaction", [chat_id: w.chat.number(), message_id: w.id.number(), reaction_type: w.type].merge(w.on ? [is_big: false, update_recent_reactions: true] : [:])) }
+        "stick" { return w.on ? td("pinChatMessage", [chat_id: w.chat.number(), message_id: w.id.number(), disable_notification: w.quiet == true, only_for_self: false]) : td("unpinChatMessage", [chat_id: w.chat.number(), message_id: w.id.number()]) }
+        "resend" { return td("resendMessages", [chat_id: w.chat.number(), message_ids: [w.id.number()], quote: none, paid_message_star_count: 0]) }
+        "forward" { for to in w.to { td("forwardMessages", [chat_id: room(to).id, topic_id: none, from_chat_id: w.chat.number(), message_ids: w.ids.map({ it.number() }).sorted(), options: none, send_copy: w.copy == true, remove_caption: false]); if (w.text ?? "") != "" { ask("send", [chat: to, text: w.text]) } }; return none }
+        "keep" { return ask("forward", [chat: w.chat, ids: w.ids, to: [self_]]) }
+        "fetch" { let r = td("downloadFile", [file_id: w.fid, priority: 20, offset: 0, limit: 0, synchronous: true]); filed(r); return r.local.path }
+        "stop" { return td("cancelDownloadFile", [file_id: w.fid, only_if_pending: false]) }
+        "draft" { return td("setChatDraftMessage", [chat_id: w.chat.number(), topic_id: none, draft_message: w.text.trim() == "" ? none : ["@type": "draftMessage", reply_to: none, date: 0, content: ["@type": "draftMessageContentText", text: words_(w.text), link_preview_options: none], effect_id: "0", suggested_post_info: none]]) }
+        "typing" { return td("sendChatAction", [chat_id: w.chat.number(), topic_id: none, business_connection_id: "", action: ["@type": not w.on ? "chatActionCancel" : w.voice == true ? "chatActionRecordingVoiceNote" : "chatActionTyping"]]) }
+        "vote" { return td("setPollAnswer", [chat_id: w.chat.number(), message_id: w.id.number(), option_ids: w.picks]) }
+        "votes" { let l = []; for i in 0..w.n { let r = td("getPollVoters", [chat_id: w.chat.number(), message_id: w.id.number(), option_id: i, offset: 0, limit: 50]); l.add((r.voters ?? []).map({ speaker(it.voter_id).name })) }; return l }
+        "press" { let r = td("getCallbackQueryAnswer", [chat_id: w.chat.number(), message_id: w.id.number(), payload: ["@type": "callbackQueryPayloadData", data: w.data]]); if (r.url ?? "") != "" { board.ask("url", r.url) }; if (r.text ?? "") != "" { if r.show_alert { alert(r.text) } else { hint_(r.text) } }; return none }
+        "played" { return td("openMessageContent", [chat_id: w.chat.number(), message_id: w.id.number()]) }
+        "preview" { let r = try td("getLinkPreview", [text: words_(w.text), link_preview_options: none]); return r == none ? none : linkOf(r) }
+        "address" { return td("getMessageLink", [chat_id: w.chat.number(), message_id: w.id.number(), media_timestamp: 0, checklist_task_id: 0, poll_option_id: "", for_album: false, in_message_thread: false]).link }
+        "person" { let id = w.id.number(); let u = users[w.id] ?? td("getUser", [user_id: id]); let f = td("getUserFullInfo", [user_id: id]); let ids = f.group_in_common_count > 0 ? (try td("getGroupsInCommon", [user_id: id, offset_chat_id: 0, limit: 50]))?.chat_ids ?? [] : []; return personOf(u).merge([about: f.bio?.text ?? f.bot_info?.short_description ?? "", handle: handle(u), blocked: f.block_list != none, shared: ids.map({ rooms[str(it)] }).filter({ it != none }).map({ rowOf(it) }), born: f.birthdate, first: u.first_name, last: u.last_name]) }
+        "face" { let c = room(w.id); let f = c.photo?.big; return f == none ? "" : ask("fetch", [fid: f.id]) }
+        "block" { return td("setMessageSenderBlockList", [sender_id: ["@type": "messageSenderUser", user_id: w.id.number()], block_list: w.on ? ["@type": "blockListMain"] : none]) }
+        "blocked" { return (td("getBlockedMessageSenders", [block_list: ["@type": "blockListMain"], offset: 0, limit: 100]).senders ?? []).map({ speaker(it) }) }
+        "kept" { return msgs_(td("searchChatMessages", [chat_id: w.chat.number(), topic_id: none, query: "", sender_id: none, from_message_id: 0, offset: 0, limit: 60, filter: ["@type": "searchMessagesFilter" + (w.kind == "media" ? "PhotoAndVideo" : w.kind == "files" ? "Document" : w.kind == "links" ? "Url" : w.kind == "music" ? "Audio" : "VoiceAndVideoNote")]])).map({ msgOf(it) }) }
+        "contact" { if w.name == "" { return td("removeContacts", [user_ids: [w.id.number()]]) }; let c = ["@type": "importedContact", phone_number: w.phone ?? "", first_name: w.first, last_name: w.last ?? "", note: none]; if (w.id ?? "") != "" { td("addContact", [user_id: w.id.number(), contact: c, share_phone_number: false]); return w.id }; let r = td("importContacts", [contacts: [c]]); if r.user_ids.empty or r.user_ids[0] == 0 { throw t("Nobody on Telegram has this number, or they do not want to be found by it") }; return str(r.user_ids[0]) }
+        "newgroup" { let r = td("createNewBasicGroupChat", [user_ids: w.people.map({ it.number() }), title: w.name, message_auto_delete_time: 0]); if (w.pic ?? "") != "" { setPic(r.chat_id, w.pic) }; return str(r.chat_id) }
+        "newchannel" { let r = td("createNewSupergroupChat", [title: w.name, is_forum: false, is_channel: true, description: w.about, location: none, message_auto_delete_time: 0, for_import: false]); if (w.pic ?? "") != "" { setPic(r.id, w.pic) }; return str(r.id) }
+        "setgroup" { let id = w.chat.number(); if w.name != none { td("setChatTitle", [chat_id: id, title: w.name]) }; if w.about != none { td("setChatDescription", [chat_id: id, description: w.about]) }; if w.pic != none { setPic(id, w.pic) }; return none }
+        "members" {
+            let c = room(w.chat); if w.what == "add" { if c.type.basic_group_id != none { for id in w.who { td("addChatMember", [chat_id: c.id, user_id: id.number(), forward_limit: 50]) } } else { td("addChatMembers", [chat_id: c.id, user_ids: w.who.map({ it.number() })]) }; return none }
+            let s = w.what == "remove" ? ["@type": "chatMemberStatusBanned", banned_until_date: 0] : w.what == "demote" ? ["@type": "chatMemberStatusMember", member_until_date: 0] : ["@type": "chatMemberStatusAdministrator", can_be_edited: true, rights: ["@type": "chatAdministratorRights", can_manage_chat: true, can_change_info: true, can_delete_messages: true, can_invite_users: true, can_restrict_members: true, can_pin_messages: true, can_manage_video_chats: true, can_post_messages: true, can_edit_messages: true]]
+            for id in w.who { td("setChatMemberStatus", [chat_id: c.id, member_id: ["@type": "messageSenderUser", user_id: id.number()], status: s]) }; return none
+        }
+        "link" { return td("replacePrimaryChatInviteLink", [chat_id: w.chat.number()]).invite_link }
+        "invited" { let r = td("checkChatInviteLink", [invite_link: w.link]); return [id: r.chat_id != 0 ? str(r.chat_id) : "", in: r.chat_id != 0 and rooms[str(r.chat_id)] != none and inIt(rooms[str(r.chat_id)]), name: r.title, about: r.description, people: r.member_count, approve: r.creates_join_request, channel: r.type["@type"] == "inviteLinkChatTypeChannel", pic: r.photo == none ? "" : here_(r.photo.small)] }
+        "join" { let r = td("joinChatByInviteLink", [invite_link: w.link]); return r["@type"] == "chatJoinResultSuccess" ? str(r.chat_id) : "" }
+        "lookup" { return str(td("searchPublicChat", [username: w.name.replace("@", "")]).id) }
+        "me" {
+            if w.pic != none { td("setProfilePhoto", [photo: ["@type": "inputChatPhotoStatic", photo: local_(w.pic)], is_public: false]) }
+            if w.first != none { td("setName", [first_name: w.first, last_name: w.last]); if w.about != none { td("setBio", [bio: w.about]) }; if w.handle != none and w.handle != handle(users[self_]) { td("setUsername", [username: w.handle]) } }
+            let u = td("getMe"); users[str(u.id)] = u; let f = td("getUserFullInfo", [user_id: u.id]); return personOf(u).merge([first: u.first_name, last: u.last_name, about: f.bio?.text ?? "", handle: handle(u)])
+        }
+        "privacy" {
+            if w.what != none { let s = ["@type": "userPrivacySetting" + RULES[w.what]]; let old = td("getUserPrivacySettingRules", [setting: s]).rules.filter({ it["@type"].ends("Users") or it["@type"].ends("ChatMembers") }); return td("setUserPrivacySettingRules", [setting: s, rules: ["@type": "userPrivacySettingRules", rules: old + [["@type": "userPrivacySettingRule" + (w.to == "all" ? "AllowAll" : w.to == "contacts" ? "AllowContacts" : "RestrictAll")]]]]) }
+            let o = [:]; for k, v in RULES { let l = td("getUserPrivacySettingRules", [setting: ["@type": "userPrivacySetting" + v]]).rules.map({ it["@type"].after("userPrivacySettingRule") }); o[k] = "AllowAll" in l ? "all" : "AllowContacts" in l ? "contacts" : "none" }; return o
+        }
+        "sessions" { return td("getActiveSessions").sessions.map({ [id: str(it.id), here: it.is_current, name: it.application_name + " " + it.application_version, where: [it.device_model, it.platform, it.location].filter({ it != "" }).join(" · "), time: it.last_active_date, wait: it.is_unconfirmed == true] }) }
+        "endsession" { return td("terminateSession", [session_id: w.id]) }
+        "endothers" { return td("terminateAllOtherSessions") }
+        "room" { let r = td("getStorageStatisticsFast"); return [media: r.files_size, words: r.database_size, n: r.file_count] }
+        "tidy" { td("optimizeStorage", [size: w.days == 0 ? 0 : 1000000000000, ttl: w.days == 0 ? 0 : w.days * 86400, count: w.days == 0 ? 0 : 1000000000, immunity_delay: 0, file_types: [], chat_ids: [], exclude_chat_ids: [], return_deleted_file_statistics: false, chat_limit: 0]); if w.days == 0 { faces.clear(); for k, c in rooms { c.row = none }; files_.clear(); wanted.clear() }; return none }
+        "export" {
+            let l = []; var from = 0; for i in 0..60 { let r = msgs_(td("getChatHistory", [chat_id: w.chat.number(), from_message_id: from, offset: 0, limit: 100, only_local: false])).filter({ from == 0 or it.id < from }); if r.empty { break }; l.addAll(r); from = r.last.id }
+            files.write(w.path, l.reversed().map({ x in let m = msgOf(x, true); "[" + when(m.time, as: "full") + "] " + (m.kind == "note" ? say(m.note) : (m.me ? net.name : m.who) + ": " + (m.kind == "text" ? m.text : gist(m).text)) }).join("\n") + "\n"); return l.count
+        }
+        "logout" { return td("logOut") }
+        else { throw "?" + what }
+    }
+}
+func setPic(id, p) { td("setChatPhoto", [chat_id: id, photo: ["@type": "inputChatPhotoStatic", photo: local_(p)]]) }
+
+/// An address of Telegram: a person, a group, a channel, a message, an invitation.
+func ours(u) { return u.starts("tg://") or u.has("://t.me/") or u.has("://telegram.me/") or u.starts("t.me/") }
+func address(u) {
+    spawn { try {
+        let r = td("getInternalLinkType", [link: u]); let k = r["@type"].after("internalLinkType")
+        match k {
+            "PublicChat" { go_("chats"); go(ask("lookup", [name: r.chat_username])); if (r.draft_text ?? "") != "" { words = r.draft_text; has = true } }
+            "ChatInvite" { form = [kind: "join", link: r.invite_link, row: none, wrong: ""]; invited(form) }
+            "Message" { let i = td("getMessageLinkInfo", [url: r.url]); if i.chat_id == 0 { throw t("This message cannot be seen from here") }; go_("chats"); go(str(i.chat_id), i.message == none ? none : str(i.message.id)) }
+            "UserPhoneNumber" { let x = td("searchUserByPhoneNumber", [phone_number: r.phone_number, only_local: false]); go_("chats"); go(str(x.id)) }
+            "BotStart" { go_("chats"); go(ask("lookup", [name: r.bot_username])); words = "/start"; has = true }
+            else { if u.starts("tg://") { hint_(t("This works only in Telegram’s own app")) } else { board.ask("url", u) } }
+        }
+    } catch e { oops(e) } }
+}
+func link_(u, m = none) {
+    if u == "tg:open" { if m != none { m.rich = richOf(m.full, true) } }
+    else if u.starts("tg:u") { person(u.slice(4)) } else if u.starts("tg:@") { let n = u.slice(4); spawn { try { go(ask("lookup", [name: n])) } catch e { oops(e) } } }
+    else if u.starts("tg:find ") { seek = [text: u.slice(8), hits: [], i: 0]; spawn { hunt() } } else if u.starts("tg:say ") { let s = u.slice(7); if talk != none { order("send", [chat: talk.id, text: s]) } }
+    else if ours(u) { address(u) } else { board.ask("url", u) }
+}

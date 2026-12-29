@@ -1,0 +1,62 @@
+// The engine is TDLib, the library that Telegram makes for apps like this one, behind a pipe.
+// Orders go to it and news come from it line by line, in the JSON of TDLib.
+var engine = none
+var asks = [:]
+var nth = 0
+var falls = []
+let demo = app.env("TELEGRAM_DEMO") == "1"
+
+func begin_() {
+    if demo { spawn { demoBegin() }; return }
+    let p = try app.program("telegram-engine")
+    if p == none { net = [state: "broken", text: t("This app does not run on this kind of computer")]; return }
+    try { engine = process.start([p], onEnd: { c in ended(c) }) { s in hear(s) } } catch e { net = [state: "broken", text: t(str(e))] }
+}
+func ended(c) {
+    engine = none
+    let l = asks; asks = [:]
+    for k, g in l { g.open(["@type": "error", message: "Telegram cannot be reached"]) }
+    if leaving { return }
+    forget()
+    falls = falls.filter({ it > now() - 120 }); falls.add(now())
+    if falls.count > 4 { net = [state: "broken", text: t("The part that speaks with Telegram stops again and again")]; return }
+    spawn { sleep(net.state == "out" ? 0.2 : falls.count); if engine == none { begin_() } }
+}
+var leaving = false
+func hear(s) {
+    let m = try s.json()
+    if m == none { return }
+    let k = m["@extra"]
+    if k == none { news(m); return }
+    let g = asks[str(k)]
+    if g != none { asks.remove(str(k)); g.open(m) }
+}
+
+/// Asks TDLib one thing and waits for the answer.
+func td(what, with = [:]) {
+    if demo { let r = demoTd(what, with); if typ(r) == "error" { throw said_(r) }; return r }
+    if engine == none { throw t("Telegram cannot be reached") }
+    nth += 1
+    let k = str(nth); let g = gate(); asks[k] = g
+    let q = with.copy(); q["@type"] = what; q["@extra"] = k
+    engine.write(json(q, line: true) + "\n")
+    let r = g.wait()
+    if r["@type"] == "error" { throw said_(r) }
+    return r
+}
+/// The faults that one meets, in words.
+let FAULTS = [PHONE_NUMBER_INVALID: "This is not a number that Telegram knows. Write it with the code of the country.", PHONE_NUMBER_BANNED: "Telegram has closed the account with this number", PHONE_NUMBER_FLOOD: "Too many tries with this number. Try again tomorrow.", PHONE_CODE_INVALID: "This is not the right code", PHONE_CODE_EMPTY: "This is not the right code", PHONE_CODE_EXPIRED: "This code is too old. Ask for a new one.", PASSWORD_HASH_INVALID: "This is not the right password", API_ID_INVALID: "Telegram does not know this API key", INVITE_HASH_EXPIRED: "This invitation is no longer valid", INVITE_HASH_INVALID: "This invitation is no longer valid", INVITE_REQUEST_SENT: "The admins have to let you in", USER_ALREADY_PARTICIPANT: "You are already in it", USERNAME_NOT_OCCUPIED: "Nobody has this name", USERNAME_INVALID: "Nobody has this name", CHAT_WRITE_FORBIDDEN: "You may not write here", USER_IS_BLOCKED: "This person has blocked you", PEER_FLOOD: "Telegram does not let you write to people who do not know you for now", USER_PRIVACY_RESTRICTED: "This person does not let others do that", CHAT_ADMIN_REQUIRED: "Only admins may do this", MESSAGE_NOT_MODIFIED: "Nothing has changed", FRESH_RESET_AUTHORISATION_FORBIDDEN: "This session is too new. Telegram lets it end others after a day."]
+func said_(r) {
+    let s = r.message ?? "?"
+    if s.has("retry after ") { return t("Telegram asks to wait {}", span(ceil(s.after("retry after ").number() ?? 60))) }
+    for k, v in FAULTS { if s.has(k) { return t(v) } }
+    return t(s)
+}
+func oops(e) { remark = [text: t(str(e)), at: now(), bad: true] }
+func hint_(s, act = none, run = none) { remark = [text: s, at: now(), bad: false, act: act, run: run] }
+/// What the rest of the app wants done, and nobody waits; what went wrong is said below.
+func order(what, with = [:]) { spawn { try { ask(what, with) } catch e { oops(e) } } }
+
+/// What kind of thing TDLib gave, and a place in a list or map that may not be there.
+func typ(x) { return x == none ? none : x["@type"] }
+func at_(l, i) { return l == none ? none : l[i] }

@@ -1,0 +1,192 @@
+// From what TDLib says to what is shown: chats, messages and people in the shape that the windows want.
+func tint_(id) { return abs(id ?? 0) % 12 }
+func nameOf_(u) { if u == none { return t("Somebody") }; if u.type["@type"] == "userTypeDeleted" { return t("Deleted account") }; let s = (u.first_name + " " + u.last_name).trim(); return s != "" ? s : t("Somebody") }
+func facePic(id, p) { if p?.small == none { return "" }; let h = here_(p.small); if h == "" { want(p.small, 6, str(id)) }; return h }
+func handle(x) { return at_(x?.usernames?.active_usernames, 0) ?? "" }
+func personOf(u) { return [id: str(u.id), name: nameOf_(u), pic: facePic(u.id, u.profile_photo), tint: tint_(u.id), phone: (u.phone_number ?? "") != "" ? "+" + u.phone_number : "", about: handle(u) != "" ? "@" + handle(u) : "", me: str(u.id) == self_, saved: u.is_contact == true, bot: u.type["@type"] == "userTypeBot", kind: "person"] }
+/// Who speaks: a person, or a group or channel in its own name.
+func speaker(s) {
+    if s?.user_id != none { let u = users[str(s.user_id)]; return [id: str(s.user_id), name: nameOf_(u), pic: facePic(s.user_id, u?.profile_photo), tint: tint_(s.user_id), kind: "person"] }
+    let c = rooms[str(s?.chat_id)]; return [id: str(s?.chat_id ?? ""), name: c?.title ?? "", pic: facePic(s?.chat_id, c?.photo), tint: tint_(s?.chat_id), kind: "group"]
+}
+func kindOf(c) { let k = c.type["@type"]; return k == "chatTypeSupergroup" ? (c.type.is_channel ? "channel" : "group") : k == "chatTypeBasicGroup" ? "group" : "person" }
+func standing(c) { let s = c.type.supergroup_id != none ? supers[str(c.type.supergroup_id)] : c.type.basic_group_id != none ? basics[str(c.type.basic_group_id)] : none; return s?.status }
+func inIt(c) { let s = standing(c); if s == none { return c.type.user_id != none }; let k = s["@type"].after("chatMemberStatus"); return k in ["Member", "Administrator"] or k in ["Creator", "Restricted"] and s.is_member == true }
+func isAdmin(c) { return (typ(standing(c)) ?? "").after("chatMemberStatus") in ["Creator", "Administrator"] }
+func may(c, what) { let s = standing(c); let k = (typ(s) ?? "").after("chatMemberStatus"); return k == "Creator" ? true : k == "Administrator" ? s.rights[what] == true : k == "Restricted" ? s.permissions[what] == true : at_(c.permissions, what) == true }
+/// May one write here: yes, join, admins (only they), quiet (a channel that one reads), off (not in it any more).
+func writing(c) {
+    let k = kindOf(c)
+    if k == "person" { return typ(users[str(c.type.user_id)]?.type) == "userTypeDeleted" ? "off" : "yes" }
+    if not inIt(c) { return c.type.supergroup_id != none and handle(supers[str(c.type.supergroup_id)]) != "" ? "join" : "off" }
+    if k == "channel" { return may(c, "can_post_messages") ? "yes" : "quiet" }
+    return isAdmin(c) or may(c, "can_send_basic_messages") ? "yes" : "admins"
+}
+func muteLeft(c) { let n = c.notification_settings; if n.use_default_mute_for { let k = kindOf(c); return scopes[k == "person" ? "PrivateChats" : k == "group" ? "GroupChats" : "ChannelChats"]?.mute_for ?? 0 }; return n.mute_for }
+func rowOf(c) {
+    if c.row != none { return c.row }
+    let k = kindOf(c); let u = k == "person" ? users[str(c.type.user_id)] : none; let mine = u != none and str(u.id) == self_; let m = c.last_message; let mute = muteLeft(c); let sg = supers[str(c.type.supergroup_id ?? "")]
+    let acts_ = c.acts.keys(); let who_ = acts_.empty ? none : nameOf_(users[acts_[0]]).before(" ")
+    let r = [id: str(c.id), name: mine ? t("Saved Messages") : k == "person" and u != none ? nameOf_(u) : c.title, pic: mine ? "" : facePic(c.id, c.photo), tint: tint_(c.id), kind: k, mine: mine, bot: typ(u?.type) == "userTypeBot",
+        unread: c.unread_count, marked: c.is_marked_as_unread, muted: mute > 0, mutedTill: mute > 31536000 ? -1 : now() + mute, pinned: c.spots[filter.starts("f") ? filter : c.spots.archive != none ? "archive" : "main"]?.pin == true, archived: c.spots.archive != none,
+        time: m?.date ?? 0, last: m == none ? none : msgOf(m, true), draft: draftOf(c), typing: who_, typingWhat: who_ == none ? "" : c.acts[acts_[0]].what, called: c.unread_mention_count > 0, away: k != "person" and not inIt(c), write: writing(c), timer: c.message_auto_delete_time ?? 0,
+        real: (sg ?? u)?.verification_status?.is_verified == true, fake: (sg ?? u)?.verification_status?.is_scam == true or (sg ?? u)?.verification_status?.is_fake == true, handle: handle(sg ?? u), people: sg?.member_count ?? basics[str(c.type.basic_group_id ?? "")]?.member_count ?? 0]
+    if r.last != none and (k != "group" or r.last.me) { r.last.who = none } else if r.last != none { r.last.who = r.last.who.before(" ") }
+    c.row = r
+    return r
+}
+func draftOf(c) { let d = c.draft_message?.content; return d?.text?.text ?? "" }
+
+/// A message. `lite` is what one line needs.
+func msgOf(m, lite = false) {
+    let mine = m.is_outgoing and m.is_channel_post != true; let s = speaker(m.sender_id); let c = rooms[str(m.chat_id)]; let st = typ(m.sending_state)
+    let o = [id: str(m.id), n: m.id, chat: str(m.chat_id), me: mine, from: s.id, who: s.name, face: s.pic, tint: s.tint, time: m.date, kind: "text", text: "", edited: (m.edit_date ?? 0) > 0, pin: m.is_pinned == true, taps: [], album: str(m.media_album_id ?? "0"), post: m.is_channel_post == true,
+        status: st == "messageSendingStateFailed" ? -1 : st == "messageSendingStatePending" ? 0 : not mine ? 2 : m.id <= (c?.last_read_outbox_message_id ?? 0) or s.id == str(m.chat_id) ? 3 : 1]
+    body_(o, m.content, lite, m)
+    if lite { return o }
+    around_(o, m.interaction_info)
+    if m.forward_info != none { let f = m.forward_info.origin; o.forward = f.sender_user_id != none ? nameOf_(users[str(f.sender_user_id)]) : f.sender_name ?? rooms[str(f.chat_id ?? f.sender_chat_id)]?.title ?? ""; o.forwardTo = f.chat_id != none ? [str(f.chat_id), str(f.message_id ?? "")] : f.sender_user_id != none ? [str(f.sender_user_id), ""] : none }
+    if (m.via_bot_user_id ?? 0) != 0 { o.via = handle(users[str(m.via_bot_user_id)]) }
+    let r = m.reply_to
+    if typ(r) == "messageReplyToMessage" { o.reply = answered(o, m, r) }
+    let k = m.reply_markup
+    if typ(k) == "replyMarkupInlineKeyboard" { o.keys_ = k.rows }
+    return o
+}
+/// What was answered to: it is among those shown, came along, or has to be asked for.
+func answered(o, m, r) {
+    let q = r.quote?.text?.text
+    if r.content != none { let x = [kind: "text", text: ""]; body_(x, r.content, true); let f = r.origin; return [id: "", chat: str(r.chat_id ?? 0), me: false, who: f?.sender_user_id != none ? nameOf_(users[str(f.sender_user_id)]) : f?.sender_name ?? rooms[str(f?.chat_id ?? f?.sender_chat_id)]?.title ?? "", tint: tint_(f?.sender_user_id ?? f?.chat_id), kind: x.kind, text: q ?? x.text, secs: x.secs, note: x.note] }
+    let h = [id: str(r.message_id), chat: str(r.chat_id), me: false, who: "…", tint: 0, kind: "text", text: q ?? ""]
+    spawn { let x = try td("getRepliedMessage", [chat_id: m.chat_id, message_id: m.id]); if x == none { h.who = t("Deleted message"); return }; let y = msgOf(x, true); h.me = y.me; h.who = y.who; h.tint = y.tint; if q == none { h.kind = y.kind; h.text = y.text; h.secs = y.secs; h.note = y.note }; let p = thumbOf(x.content); if p != none { h.tfid = p.id; h.thumb = here_(p); if h.thumb == "" { want(p, 10) } } }
+    return h
+}
+func thumbOf(ct) { let k = ct["@type"]; if k == "messagePhoto" { return small_(ct.photo.sizes)?.photo }; let x = (ct.video ?? ct.animation ?? ct.document ?? ct.sticker ?? ct.video_note)?.thumbnail; return x != none and plainPic(x) ? x.file : none }
+/// Who has seen it, and the small signs under it.
+func around_(o, i) {
+    o.views = o.post and (i?.view_count ?? 0) > 0 ? i.view_count : none; o.shares = i?.forward_count ?? 0
+    let l = []
+    for r in i?.reactions?.reactions ?? [] { let k = r.type["@type"]; l.add([emoji: k == "reactionTypeEmoji" ? shown_(r.type.emoji) : k == "reactionTypePaid" ? "⭐" : odd(str(r.type.custom_emoji_id)), type: r.type, n: r.total_count, mine: r.is_chosen, who: (r.recent_sender_ids ?? []).map({ speaker(it).name })]) }
+    o.taps = l
+}
+/// Small pictures that somebody drew: the sign that they stand for.
+state odds = [:]
+func odd(id) { if odds[id] != none { return odds[id] }; odds[id] = "💠"; spawn { let r = try td("getCustomEmojiStickers", [custom_emoji_ids: [id]]); let e = at_(r?.stickers, 0)?.emoji ?? ""; if e != "" { odds[id] = e; if talk != none { for m in talk.msgs { for x in m.taps { if str(x.type.custom_emoji_id ?? "") == id { x.emoji = e } } } } } }; return "💠" }
+
+func fresh_body(o, ct) { o.media = none; o.link = none; o.big = none; o.poll = none; o.rich = none; body_(o, ct, false) }
+func caption(o, x, lite) { o.text = x?.text ?? ""; if not lite { o.full = x; o.rich = richOf(x, false) } }
+func body_(o, ct, lite, m = none) {
+    let k = ct["@type"]
+    match k {
+        "messageText" { caption(o, ct.text, lite); if not lite { if ct.link_preview != none { o.link = linkOf(ct.link_preview) }; if ct.text.entities.empty { let n = signs(ct.text.text); if n > 0 and n < 4 { o.big = n } } } }
+        "messageAnimatedEmoji" { o.text = ct.emoji; o.big = 1 }
+        "messageDice" { o.text = ct.emoji + (ct.value > 0 ? " " + ct.value : ""); o.big = 2 }
+        "messagePhoto" { o.kind = "photo"; caption(o, ct.caption, lite); if not lite { let b = best(ct.photo.sizes); o.media = held(b.photo, b.width, b.height, small_(ct.photo.sizes).photo) } }
+        "messageVideo" { o.kind = "film"; caption(o, ct.caption, lite); let v = ct.video; if not lite { o.media = held(v.video, v.width, v.height, pic_(v.thumbnail), [secs: v.duration, name: v.file_name]) } }
+        "messageAnimation" { o.kind = "film"; caption(o, ct.caption, lite); let v = ct.animation; if not lite { o.media = held(v.animation, v.width, v.height, pic_(v.thumbnail), [secs: v.duration, name: v.file_name, gif: true]) } }
+        "messageVideoNote" { o.kind = "film"; let v = ct.video_note; if not lite { o.media = held(v.video, v.length, v.length, pic_(v.thumbnail), [secs: v.duration, round: true]) } }
+        "messageVoiceNote" { o.kind = "voice"; caption(o, ct.caption, lite); let v = ct.voice_note; o.secs = v.duration; if ct.is_listened and not o.me { o.status = 4 }; if not lite { o.media = held(v.voice, 0, 0, none, [secs: v.duration, wave: wave_(v.waveform)]) } }
+        "messageAudio" { o.kind = "sound"; caption(o, ct.caption, lite); let v = ct.audio; let n = v.title != "" ? (v.performer != "" ? v.performer + " – " : "") + v.title : v.file_name; if lite and o.text == "" { o.text = n }; if not lite { o.media = held(v.audio, 0, 0, pic_(v.album_cover_thumbnail), [secs: v.duration, name: v.file_name, title: n]) } }
+        "messageDocument" { o.kind = "file"; caption(o, ct.caption, lite); let v = ct.document; if lite and o.text == "" { o.text = v.file_name }; if not lite { o.media = held(v.document, 0, 0, pic_(v.thumbnail), [name: v.file_name]) } }
+        "messageSticker" { o.kind = "sticker"; let v = ct.sticker; if lite { o.text = v.emoji + " " + t("Sticker") } else { o.sign = v.emoji; let f = v.format["@type"] == "stickerFormatWebp" ? v.sticker : pic_(v.thumbnail) ?? v.sticker; o.media = held(f, v.width, v.height, none); if not o.media.here { want(f, 14) } } }
+        "messagePoll" { o.kind = "poll"; let p = ct.poll; o.text = p.question.text; if not lite { o.poll = [name: p.question.text, many: p.allows_multiple_answers, open: not p.is_anonymous, over: p.is_closed, quiz: p.type["@type"] == "pollTypeQuiz", voters: p.total_voter_count, seen: p.options.some({ it.is_chosen }) or p.is_closed, options: p.options.map({ [name: it.text.text, n: it.voter_count, part: it.vote_percentage, mine: it.is_chosen] })] } }
+        "messageContact" { o.kind = "person"; let c = ct.contact; o.text = (c.first_name + " " + c.last_name).trim(); o.people = [[name: o.text, id: c.user_id > 0 ? str(c.user_id) : "", phone: (c.phone_number.starts("+") ? "" : "+") + c.phone_number]] }
+        "messageLocation" { o.kind = "place"; o.place = [lat: ct.location.latitude, lon: ct.location.longitude] }
+        "messageLiveLocation" { o.kind = "place"; o.place = [lat: ct.location.location.latitude, lon: ct.location.location.longitude, live: true] }
+        "messageVenue" { o.kind = "place"; let v = ct.venue; o.text = v.title; o.place = [lat: v.location.latitude, lon: v.location.longitude, name: v.title, text: v.address] }
+        "messageCall" { o.kind = "call"; let w = (typ(ct.discard_reason) ?? "").after("callDiscardReason"); o.text = t(w in ["Missed", "Declined"] ? (o.me ? "No answer" : "Missed call") : ct.is_video ? "Video call" : "Voice call") + (ct.duration > 0 ? " · " + clockText(ct.duration) : "") }
+        "messageExpiredPhoto", "messageExpiredVideo", "messageExpiredVideoNote", "messageExpiredVoiceNote" { o.kind = "waits"; o.text = t("This could be seen only for a while") }
+        else { if not notes(o, ct, k, m) { o.kind = "other"; o.text = ct.caption?.text ?? ct.game?.title ?? ct.product_info?.title ?? ""; if ct.message?.blocks != none { o.kind = "text"; o.text = blocks_(ct.message.blocks) } } }
+    }
+}
+/// A long page as a message: its words, one below the other.
+func blocks_(l) { return l.map({ b in plainRich(b.text ?? b.title ?? b.header ?? b.subtitle ?? b.caption?.text ?? b.footer) }).filter({ it != "" }).join("\n") }
+func plainRich(r) { if r == none { return "" }; if kind(r) == "text" { return r }; if r.texts != none { return r.texts.map({ plainRich(it) }).join("") }; return plainRich(r.text) }
+
+/// The lines in the middle: who came, who went, what changed. What is said of oneself has words of its own.
+func notes(o, ct, k, m) {
+    if k == none { return false }
+    let me_ = o.me == true; let w = o.who ?? ""; let post = o.post == true
+    match k {
+        "messageChatAddMembers" { let l = ct.member_user_ids; if l.count == 1 and str(l[0]) == o.from { return both_(o, "You joined the group", "{} joined the group") }; return both_(o, "You added {}", "{} added {}", [l.map({ str(it) == self_ ? t("you") : nameOf_(users[str(it)]) }).join(", ")]) }
+        "messageChatJoinByLink" { return both_(o, "You joined with an invitation", "{} joined with an invitation") }
+        "messageChatJoinByRequest" { return both_(o, "You were let in", "{} was let in") }
+        "messageChatDeleteMember" { if str(ct.user_id) == o.from { return both_(o, "You left the group", "{} left the group") }; return both_(o, "You removed {}", "{} removed {}", [str(ct.user_id) == self_ ? t("you") : nameOf_(users[str(ct.user_id)])]) }
+        "messageChatChangeTitle" { return post ? one_(o, "The name is now “{}”", [ct.title]) : both_(o, "You changed the name to “{}”", "{} changed the name to “{}”", [ct.title]) }
+        "messageChatChangePhoto" { return post ? one_(o, "The picture has changed") : both_(o, "You changed the picture", "{} changed the picture") }
+        "messageChatDeletePhoto" { return post ? one_(o, "The picture was removed") : both_(o, "You removed the picture", "{} removed the picture") }
+        "messagePinMessage" { return post ? one_(o, "A message was pinned") : both_(o, "You pinned a message", "{} pinned a message") }
+        "messageBasicGroupChatCreate" { return both_(o, "You made the group “{}”", "{} made the group “{}”", [ct.title]) }
+        "messageSupergroupChatCreate" { return post ? one_(o, "The channel was made") : both_(o, "You made the group “{}”", "{} made the group “{}”", [ct.title]) }
+        "messageChatUpgradeTo", "messageChatUpgradeFrom" { return one_(o, "The group has grown into a supergroup") }
+        "messageChatSetMessageAutoDeleteTime" { return ct.message_auto_delete_time == 0 ? both_(o, "You let messages stay again", "{} lets messages stay again") : both_(o, "You let new messages vanish after {}", "{} lets new messages vanish after {}", [span(ct.message_auto_delete_time)]) }
+        "messageContactRegistered" { return both_(o, "You are on Telegram now", "{} is on Telegram now") }
+        "messageScreenshotTaken" { return both_(o, "You took a picture of the screen", "{} took a picture of the screen") }
+        "messageChatSetBackground", "messageChatSetTheme" { return both_(o, "You changed the look of the chat", "{} changed the look of the chat") }
+        "messageVideoChatStarted" { return post ? one_(o, "A live stream has begun") : both_(o, "You began a voice chat", "{} began a voice chat") }
+        "messageVideoChatEnded" { return one_(o, "The voice chat is over ({})", [clockText(ct.duration)]) }
+        "messageInviteVideoChatParticipants" { return both_(o, "You invited others to the voice chat", "{} invited others to the voice chat") }
+        "messageForumTopicCreated" { return both_(o, "You made the topic “{}”", "{} made the topic “{}”", [ct.name]) }
+        "messageChatBoost" { return both_(o, "You gave the group a boost", "{} gave the group a boost") }
+        "messageCustomServiceAction" { return one_(o, ct.text) }
+        "messageGameScore" { return both_(o, "You reached {} points", "{} reached {} points", [ct.score]) }
+        else { return false }
+    }
+}
+func signs(s) {
+    if s.count > 14 { return 0 }
+    var n = 0; var glue = false
+    for c in s.letters() { let k = c.code(); if k == 8205 { glue = true } else if k == 65039 or k >= 127995 and k <= 127999 { } else if k >= 127462 and k <= 127487 { n += 0.5 } else if k < 8592 or k > 11263 and k < 126976 { return 0 } else { if not glue { n += 1 }; glue = false } }
+    return n == floor(n) ? n : 0
+}
+// Pictures
+func plainPic(x) { return x.format["@type"] in ["thumbnailFormatJpeg", "thumbnailFormatPng", "thumbnailFormatWebp", "thumbnailFormatGif"] }
+func pic_(x) { return x != none and plainPic(x) ? x.file : none }
+func best(l) { var b = l[0]; for x in l { if x.width > b.width and x.width <= 1600 { b = x } }; return b }
+func small_(l) { var b = none; for x in l { if x.width >= 160 and (b == none or x.width < b.width) { b = x } }; return b ?? l.last }
+func held(f, w, h, th, more = [:]) {
+    let x = have(f); let p = here_(f)
+    let d = [fid: f.id, path: p != "" ? p : none, here: p != "", busy: x.local.is_downloading_active == true, part: 0, lost: p == "" and x.local.can_be_downloaded != true, size: max(x.size ?? 0, x.expected_size ?? 0), w: w, h: h, thumb: "", tfid: none]
+    if th != none { d.tfid = th.id; d.thumb = here_(th); if d.thumb == "" { want(th, 12) } }
+    return d.merge(more)
+}
+func linkOf(l) {
+    let k = l.type; let p = k.photo ?? k.cover ?? (k.thumbnail?.sizes != none ? k.thumbnail : none); let v = p?.sizes == none ? none : small_(p.sizes)?.photo; let r = [url: l.url, title: l.title != "" ? l.title : l.site_name, text: l.description?.text ?? "", thumb: "", tfid: none, where: l.site_name]
+    let f = v ?? pic_((k.video ?? k.animation)?.thumbnail)
+    if f != none { r.tfid = f.id; r.thumb = here_(f); if r.thumb == "" { want(f, 9) } }
+    return r
+}
+/// The line of a voice: a hundred heights of five bits each, one behind the other.
+let P2 = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]
+let B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+func wave_(s) { if (s ?? "") == "" { return [] }; let l = []; var v = 0; var n = 0; for c in s.letters() { let k = B64.index(c); if k == none { return l }; v = v * 64 + k; n += 6; while n >= 5 { let p = P2[n - 5]; l.add(floor(v / p) / 31); v = v % p; n -= 5 } }; return l }
+func unwave(l) { var s = ""; var v = 0; var n = 0; for x in l { v = v * 32 + max(0, min(31, round(x * 31))); n += 5; while n >= 6 { let p = P2[n - 6]; s += B64.slice(floor(v / p), floor(v / p) + 1); v = v % p; n -= 6 } }; if n > 0 { s += B64.slice(v * P2[6 - n], v * P2[6 - n] + 1) }; while s.count % 4 != 0 { s += "=" }; return s }
+
+/// Words with their looks. TDLib counts in units of UTF-16, Lyra in letters.
+func richOf(x, open_) {
+    let e = x?.entities ?? []; if e.empty { return none }
+    let l = x.text.letters(); let at_ = []; for i, c in l { at_.add(i); if c.code() > 65535 { at_.add(i) } }; at_.add(l.count)
+    let parts = e.map({ [a: at_[min(it.offset, at_.count - 1)], b: at_[min(it.offset + it.length, at_.count - 1)], type: it.type] })
+    let cuts = [0, l.count]; for p in parts { cuts.add(p.a); cuts.add(p.b) }
+    let c = cuts.unique().sorted(); let out = []
+    for i in 0..(c.count - 1) {
+        let a = c[i]; let b = c[i + 1]; if b <= a { continue }
+        let o = [text: l.slice(a, b).join("")]
+        for p in parts { if p.a <= a and p.b >= b { let raw = l.slice(p.a, p.b).join("")
+            match p.type["@type"].after("textEntityType") {
+                "Bold" { o.bold = true } "Italic", "BlockQuote", "ExpandableBlockQuote" { o.italic = true } "Strikethrough" { o.strike = true } "Code", "Pre", "PreCode" { o.mono = true }
+                "Spoiler" { if not open_ { o.text = "▒".repeat(o.text.count); o.link = "tg:open" } }
+                "TextUrl" { o.link = p.type.url } "Url" { o.link = raw.has("://") ? raw : "https://" + raw } "EmailAddress" { o.link = "mailto:" + raw } "PhoneNumber" { o.link = "tel:" + raw.replace(" ", "") }
+                "Mention" { o.link = "tg:" + raw } "MentionName" { o.link = "tg:u" + p.type.user_id } "Hashtag", "Cashtag" { o.link = "tg:find " + raw } "BotCommand" { o.link = "tg:say " + raw }
+                else { }
+            } } }
+        out.add(o)
+    }
+    return out
+}
+func len16(s) { var n = 0; for c in s.letters() { n += c.code() > 65535 ? 2 : 1 }; return n }
+
+func both_(o, mine, theirs, rest = []) { o.kind = "note"; o.note = o.me == true ? [text: mine, args: rest] : [text: theirs, args: [o.who ?? ""] + rest]; return true }
+func one_(o, s, rest = []) { o.kind = "note"; o.note = [text: s, args: rest]; return true }
+/// The heart that Telegram sends is drawn black without this.
+func shown_(e) { return e == "❤" ? "❤️" : e }

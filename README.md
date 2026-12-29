@@ -16,7 +16,17 @@ the system itself, with **Bubble Motion**, its springs.
   [`61f2c63`](https://github.com/tdlib/td/commit/61f2c63ee8aa0020f00d1d937b3eefb47a466767). It does all the
   speaking with Telegram, its encryption and what is kept on this computer.
 - `engine/main.cpp`, a hundred lines around TDLib that carry its JSON over a pipe.
-- `app/`, the app itself, in Lyra.
+- `app/`, the app itself, in Lyra. Its windows began as those of
+  [WhatsAstra](https://github.com/tnuproject/whatsastra), the client of the astraOS project for WhatsApp
+  (GPL-3.0).
+
+## What it does
+
+Chats, groups and channels with folders and the archive; text with its looks, photos, films, voice messages,
+files, stickers, polls, places and contacts; replies, reactions, forwarding, pinned messages, edits; search in
+a chat and everywhere on Telegram; Saved Messages; invitations; privacy, sessions and storage. The way in is a
+code for the phone, or a number with its code and password. Calls, secret chats and stories are only in
+Telegram's own apps.
 
 ## The API key
 
@@ -29,8 +39,8 @@ A package without it asks for the two values at the first start.
 
 ## Building
 
-GitHub Actions build the engine for x86_64 and 64-bit ARM (`.github/workflows/engine.yml`). With the
-programs in `app/bin/linux-x86_64` and `app/bin/linux-aarch64`,
+GitHub Actions build the engine for x86_64 and 64-bit ARM (`.github/workflows/engine.yml`). With what they
+made unpacked in `build/engine-x86_64` and `build/engine-aarch64`,
 
     bash pack.sh OUT.apkg KEY
 

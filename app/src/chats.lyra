@@ -1,0 +1,122 @@
+// The side: the chats, the search, and what is chosen at the bottom.
+var findAt = 0
+func seek_() {
+    let q = find.trim()
+    if q == "" { found = none; return }
+    findAt += 1; let me_ = findAt
+    sleep(0.22)
+    if me_ != findAt { return }
+    try { let r = ask("find", [text: q]); if me_ == findAt { found = r } } catch e { oops(e) }
+}
+component chatLine(c) {
+    let on = at == c.id; let ink = on ? .onAccent : .text; let dim = on ? .onAccent.fade(0.8) : .text2; let g = gist(c.last)
+    row(gap: 11) {
+        stack { face(c.id, c.pic, c.name, c.tint, 46, c.kind); if c.kind == "person" and seen_[c.id]?.online == true { stack { gap() }.size(13, 13).round(7).background(#30d158).border(on ? .accent : .window, 2.5).at(1, 1) } }.size(46, 46)
+        column(gap: 2) {
+            row(gap: 6) { row(gap: 4) { if c.kind != "person" { symbol(c.kind == "group" ? "users-three.fill" : "megaphone-simple.fill", 13).color(dim) }; text(c.name, 14).weight(600).lines(1).color(ink); if c.real { symbol("seal-check.fill", 13).color(on ? ink : .accent) }; gap() }.fillWidth(); if c.time > 0 { text(shortTime(c.time), 11.5).color(on ? dim : c.unread > 0 and not c.muted ? .accent : .text3).digits() } }
+            row(gap: 5) {
+                if c.typing != none { text(doing(c), 12.5).weight(500).lines(1).color(on ? .onAccent : .accent).fillWidth() }
+                else if c.draft != "" and not on { text(t("Draft:"), 12.5).weight(600).color(.red); text(c.draft.replace("\n", " "), 12.5).lines(1).color(dim).fillWidth() }
+                else if c.last == none { gap() }
+                else {
+                    if c.last.me and not (c.last.kind in ["note", "call"]) and not c.mine { ticks(c.last.status, on ? .onAccent : c.last.status > 2 ? .accent : .text2, 14) }
+                    if g.symbol != "" { symbol(g.symbol, 13).color(dim) }
+                    text((c.last.who != none and c.last.kind != "note" ? c.last.who + ": " : "") + g.text, 12.5).lines(1).color(dim).fillWidth()
+                }
+                if c.muted { symbol("bell-slash", 13).color(on ? dim : .text3) }
+                if c.pinned { symbol("push-pin.fill", 12).color(on ? dim : .text3) }
+                if c.called { count_("@", on ? .onAccent : .accent, on ? .accent : .onAccent) }
+                if c.unread > 0 { count_(c.unread, on ? .onAccent : c.muted ? .text3 : .accent, on ? .accent : .onAccent) } else if c.marked { stack { gap() }.size(11, 11).round(6).background(on ? .onAccent : .accent) }
+            }
+        }.fillWidth()
+    }.padding(9, 8).round(8).background(on ? .accent : .clear).hover().press(0.985).id(c.id).tip("")
+    .onTap { go(c.id) }
+    .context { chatMenu(c) }.exit(.fade)
+}
+component chatMenu(c) {
+    let new_ = c.unread > 0 or c.marked
+    command(new_ ? "Mark as read" : "Mark as unread", symbol: new_ ? "checks" : "circle") { order(new_ ? "read" : "unread", [chat: c.id]) }
+    command(c.pinned ? "Unpin" : "Pin", symbol: c.pinned ? "push-pin-slash" : "push-pin") { order("pin", [chat: c.id, list: filter.starts("f") ? filter : c.archived ? "archive" : "main", on: not c.pinned]) }
+    if c.muted { command("Unmute", symbol: "bell") { order("mute", [chat: c.id, till: 0]) } } else if not c.mine { submenu("Mute", symbol: "bell-slash") { command(t("For {}", span(3600))) { order("mute", [chat: c.id, till: floor(now()) + 3600]) }; command(t("For {}", span(28800))) { order("mute", [chat: c.id, till: floor(now()) + 28800]) }; command(t("For {}", span(604800))) { order("mute", [chat: c.id, till: floor(now()) + 604800]) }; command("Always") { order("mute", [chat: c.id, till: -1]) } } }
+    if not c.mine { command(c.archived ? "Unarchive" : "Archive", symbol: "archive") { order("archive", [chat: c.id, on: not c.archived]); if at == c.id and not c.archived { shut() } } }
+    line()
+    if c.kind == "channel" { if c.write in ["quiet", "yes"] { command("Unfollow…", symbol: "user-minus", red: true) { leave_(c) } } else { command("Remove from the list", symbol: "x", red: true) { drop1(c) } } }
+    else { command("Clear chat…", symbol: "eraser", red: true) { clear_(c) }; if c.kind == "group" and not c.away { command("Leave group…", symbol: "sign-out", red: true) { leave_(c) } } else { command("Delete chat…", symbol: "trash", red: true) { remove_(c) } } }
+}
+func drop1(c) { if at == c.id { shut() }; order("remove", [chat: c.id]) }
+func clear_(c) { if confirm(t("Clear the chat with “{}”?", c.name), "The messages go from all of your devices. The others keep theirs.", yes: "Clear", red: true) { order("clear", [chat: c.id]); if talk != none and talk.id == c.id { talk.msgs = [] } } }
+func remove_(c) { form = [kind: "remove", chat: c.id, name: c.name, all: false, both: c.kind == "person" and not c.mine and not c.bot] }
+func leave_(c) { if confirm(t(c.kind == "channel" ? "Unfollow “{}”?" : "Leave “{}”?", c.name), c.kind == "channel" ? "" : "You can come back only with an invitation, unless the group is open to all.", yes: c.kind == "channel" ? "Unfollow" : "Leave", red: true) { if at == c.id { shut() }; order("leave", [chat: c.id]) } }
+
+component chip(id, name) { let on = filter == id; row { text(name, 11.5).weight(600).lines(1).color(on ? .onAccent : .text2) }.padding(9, 5).round(8).background(on ? .accent : .field).press(0.95).onTap { if filter != id { filter = id; room_ = 60; for k, c in rooms { c.row = none }; stale = true; if id.starts("f") { spawn { more_(id) } } } } }
+/// A row that is not a chat yet: a person, a group in a list.
+component someone(p, sub, w = 40, kind = "person") { row(gap: 11) { face(p.id, p.pic, p.name, p.tint, w, kind); column(gap: 1) { text(plain_(p.name), 13.5).weight(600).lines(1); if sub != "" { small(sub).lines(1) } }.fillWidth() }.padding(9, 7).round(8).hover() }
+
+component sideTop(name) { row(gap: 2) { gap(82); text(name, 15).weight(600).lines(1).fillWidth() }.height(52).padding(right: 10) }
+component side_() { column(gap: 0, align: .fill) {
+    if form != none and form.kind == "new" { newSide() }
+    else if tab == "me" { meSide() }
+    else {
+        row(gap: 2) { gap(82); text(tab == "people" ? "Contacts" : filter == "archived" ? "Archived" : "Chats", 15).weight(600).lines(1).fillWidth()
+            if net.state != "online" { ring(none, 15).tip(net.state == "late" ? "Waiting for the network" : net.state == "syncing" ? "Getting what is new…" : "Connecting…") }
+            iconButton("note-pencil", tip: "New Chat") { fresh_() } }.height(52).padding(right: 10)
+        row { search($find) { v in find = v; spawn { seek_() } }.id("find").key("escape") { find = ""; found = none } }.padding(12, 0).padding(bottom: 8)
+        if found != none { results() }
+        else if tab == "people" { peopleSide() }
+        else {
+            if filter == "archived" { row(gap: 6) { iconButton("caret-left", tip: "All Chats") { filter = "all"; stale = true }; small("Chats that you have put away. They come back when somebody writes, unless they are muted.").fillWidth() }.padding(12, 0).padding(bottom: 6) }
+            else { scroll(across: true, bar: false) { row(gap: 5) { chip("all", "All"); for f in folders { let x = f; chip(x.id, x.name) }; chip("unread", "Unread"); chip("people", "People"); chip("groups", "Groups"); chip("channels", "Channels") }.padding(10, 0) }.height(34) }
+            if chats.empty { if full.main == true or filter != "all" { nothing("chats-circle", filter == "unread" ? "All read" : "No chats here", "") } else { stack { ring(none, 26) }.fill() } }
+            else { scroll { column(gap: 1, align: .fill) {
+                if filter == "all" and counts.archived > 0 { row(gap: 11) { stack { symbol("archive", 19).color(.text2) }.size(46, 30); text("Archived", 13.5).weight(600).fillWidth(); if counts.archivedUnread > 0 { text(counts.archivedUnread, 12).color(.accent).weight(600) } }.padding(9, 4).round(8).hover().press(0.98).onTap { filter = "archived"; room_ = 60; stale = true }.id("archived") }
+                for c in chats { chatLine(c) }
+                if chats.count >= room_ { row { gap(); ring(none, 18); gap() }.height(40).id("more" + room_).onShow { room_ += 80; stale = true; let l = filter == "archived" ? "archive" : filter.starts("f") ? filter : "main"; spawn { more_(l) } } }
+            }.padding(8, 0).padding(bottom: 8) }.fill().id("chats" + filter) }
+        }
+    }
+    dock_()
+}.fillHeight().glass("side") }
+component peopleSide() {
+    if people_ == none { stack { ring(none, 24) }.fill() }
+    else if people_.empty { nothing("users", "No contacts yet", "The people in the contacts of your Telegram are shown here.") }
+    else { scroll { column(gap: 1, align: .fill) { newRow("user-plus", "New Contact") { fresh_(); form.what = "number" }; for p in people_ { let x = p; stack { someone(x, lastSeen(x.id) != "" ? lastSeen(x.id) : x.about) }.id(x.id).press(0.985).onTap { go(x.id) } } }.padding(8, 0).padding(bottom: 8) }.fill().id("people") }
+}
+component results() { let r = found
+    if r.chats.empty and r.people.empty and r.messages.empty and r.world.empty { nothing("magnifying-glass", "No Results", "") }
+    else { scroll { column(gap: 1, align: .fill) {
+        for c in r.chats { chatLine(c) }
+        if not r.people.empty { section("Contacts"); for p in r.people { let x = p; stack { someone(x, x.phone != "" ? x.phone : x.about) }.id("p" + x.id).onTap { go_("chats"); go(x.id) } } }
+        if not r.world.empty { section("Everywhere on Telegram"); for p in r.world { let x = p; stack { someone(x, (x.handle != "" ? "@" + x.handle : "") + (x.people > 0 ? " · " + few(x.people) : ""), 40, x.kind) }.id("w" + x.id).onTap { go_("chats"); go(x.id) } } }
+        if not r.messages.empty { section("Messages"); for m in r.messages { let x = m; let g = gist(x); row(gap: 11, align: .start) { face(x.chat, x.pic, x.name, x.tint, 40); column(gap: 1) { row(gap: 6) { text(x.name, 13.5).weight(600).lines(1).fillWidth(); text(shortTime(x.time), 11.5).color(.text3) }; text((x.me ? t("You") + ": " : x.who != "" and x.who != x.name ? x.who + ": " : "") + g.text, 12.5).lines(2).color(.text2).mark(find.trim()) }.fillWidth() }.padding(9, 7).round(8).hover().id("m" + x.chat + "-" + x.id).onTap { go_("chats"); go(x.chat, x.id) } } }
+    }.padding(8, 0).padding(bottom: 8) }.fill() }
+}
+component dockItem(id, sign, name, n = 0) { let on = tab == id; stack { symbol(on ? sign + ".fill" : sign, 21).color(on ? .accent : .text2); if n > 0 { count_(n).at(1, 0).offset(3, 1) } }.size(44, 36).round(8).hover().tip(name).press(0.86).onTap { if form != none and form.kind == "new" { form = none }; go_(id) } }
+component dock_() { divider(); row(gap: 0, spread: .between) { dockItem("people", "address-book", "Contacts"); dockItem("chats", "chats-circle", "Chats", counts.unread ?? 0); dockItem("me", "gear-six", "Settings") }.padding(38, 7) }
+
+// New chats
+func fresh_() { form = [kind: "new", list: none, find: "", what: "", picks: [], name: "", pic: "", timer: 0, phone: "", first: "", last: "", busy: false]; spawn { let f = form; try { f.list = ask("people") } catch e { oops(e); f.list = [] } } }
+component newRow(sign, name, run) { row(gap: 11) { stack { symbol(sign, 19).color(.onAccent) }.size(40, 40).round(20).background(.accent); text(name, 13.5).weight(600).fillWidth() }.padding(9, 7).round(8).hover().onTap { run() } }
+component newSide() { let f = form
+    row(gap: 2) { gap(82); text(f.what == "group" ? "New Group" : f.what == "number" ? "New Contact" : "New Chat", 15).weight(600).lines(1).fillWidth(); iconButton("x", tip: "Close") { form = none } }.height(52).padding(right: 10)
+    if f.what == "number" { column(gap: 10, align: .fill) { small("Write the number with the code of the country."); field($f.phone, hint: "+39 …").focus().id("phone"); field($f.first, hint: "First name"); field($f.last, hint: "Last name"); row { gap(); button("Start a chat", style: .main, disabled: f.phone.trim().count < 6 or f.first.trim() == "" or f.busy) { number_(f) } }; small("The person is also kept in the contacts of your Telegram.") }.padding(14, 4); gap() }
+    else {
+        row { search($f.find) }.padding(12, 0).padding(bottom: 8)
+        if f.what != "" {
+            column(gap: 10, align: .fill) {
+                row(gap: 10) { stack { if f.pic != "" { photo(f.pic).size(46, 46).round(23) } else { symbol("camera", 20).color(.text2) } }.size(46, 46).round(23).background(.field).tip("Choose a picture").onTap { let p = files.pick(kinds: "image"); if p != none { f.pic = p } }; field($f.name, hint: "Name of the group").fillWidth() }
+                if not f.picks.empty { scroll(across: true) { row(gap: 8) { for p in f.picks { let x = p; column(gap: 2, align: .center) { stack { face(x.id, x.pic, x.name, x.tint, 38); stack { symbol("x.bold", 8).color(.window) }.size(15, 15).round(8).background(.text2).at(1, 0) }.size(38, 38); small(plain_(x.name).before(" ")).lines(1) }.width(48).id(x.id).enter(.pop).exit(.pop).onTap { f.picks.remove(x) } } } }.height(58) }
+            }.padding(14, 0).padding(bottom: 8)
+        }
+        if f.list == none { stack { ring(none, 24) }.fill() }
+        else { let q = f.find.trim(); let l = q == "" ? f.list : f.list.filter({ it.name.like(q) or it.about.like(q) or it.phone.has(q.replace(" ", "")) }); scroll { column(gap: 1, align: .fill) {
+            if f.what == "" and q == "" { newRow("users", "New Group") { f.what = "group" }; newRow("user-plus", "New Contact") { f.what = "number" }; newRow("megaphone-simple", "New Channel") { form = [kind: "newchannel", name: "", about: "", pic: ""] }; newRow("link-simple", "Join with a link") { form = [kind: "join", link: "", row: none, wrong: ""] }; newRow("bookmark-simple", "Saved Messages") { form = none; go_("chats"); go(me()) } }
+            if not l.empty { section("Contacts") }
+            for p in l { let x = p; let on = f.what != "" and f.picks.some({ it.id == x.id }); row(gap: 0) { someone(x, x.about != "" ? x.about : x.phone).fillWidth(); if f.what != "" { check(on, round: true) { flip(f, x) } } }.id(x.id).padding(right: f.what != "" ? 10 : 0).onTap { if f.what == "" { form = none; go(x.id) } else { flip(f, x) } } }
+            if l.empty and q.replace(" ", "").replace("+", "").number() != none { newRow("phone", t("Look for {}", q)) { f.busy = true; spawn { try { let x = td("searchUserByPhoneNumber", [phone_number: q, only_local: false]); form = none; go(str(x.id)) } catch e { oops(e) }; f.busy = false } } } else if l.empty { gap(20); row { gap(); small("Nobody with this name"); gap() } }
+        }.padding(8, 0).padding(bottom: 8) }.fill() }
+        if f.what != "" { row { small(t("{} chosen", f.picks.count)); gap(); button(f.busy ? "One moment…" : "Create", style: .main, disabled: f.busy or f.name.trim() == "" or f.what == "group" and f.picks.empty) { make_(f) } }.padding(14, 9) }
+    }
+}
+func flip(f, x) { let i = f.picks.findIndex({ it.id == x.id }); if i != none { f.picks.removeAt(i) } else { f.picks.add(x) } }
+func number_(f) { f.busy = true; try { let id = ask("contact", [id: "", phone: f.phone.trim(), name: f.first.trim(), first: f.first.trim(), last: f.last.trim()]); form = none; people_ = none; go_("chats"); go(id) } catch e { oops(e) }; f.busy = false }
+func make_(f) { f.busy = true; try { let id = ask("newgroup", [name: f.name.trim(), people: f.picks.map({ it.id }), pic: f.pic]); form = none; go_("chats"); go(id) } catch e { oops(e) }; f.busy = false }

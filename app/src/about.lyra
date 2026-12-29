@@ -1,0 +1,71 @@
+// About a chat, at the right: a person, a group, a channel, and what was sent in it.
+func about_(id) {
+    let c = rowOf(room(id))
+    let p = panel != none and panel.id == id ? panel : [id: id, kind: c.kind, page: "", row: c, p: none, g: none, kept: none, what: "media", find: "", wait: false]
+    p.row = c; panel = p
+    try { if c.kind == "person" { p.p = ask("person", [id: id]) } else { p.g = ask("group", [chat: id]) } } catch e { if p.p == none and p.g == none { oops(e) } }
+    if p.kept == none { p.kept = (try ask("kept", [chat: id, kind: "media"])) ?? []; p.what = "media" }
+}
+func media_(what) { let p = panel; p.what = what; p.wait = true; let r = (try ask("kept", [chat: p.id, kind: what])) ?? []; if p.what == what { p.kept = r; p.wait = false } }
+/// Somebody in a group was pressed.
+func person(id) { if id == me() { return }; if id.number() < 0 { go(id); return }; form = [kind: "person", id: id, p: none]; let f = form; spawn { try { f.p = ask("person", [id: id]) } catch e { oops(e); form = none } } }
+
+component line_(sign, name, value = "", run = none, red = false) { row(gap: 12) { symbol(sign, 18).color(red ? .red : .text2); text(name, 13.5).color(red ? .red : .text).lines(1).fillWidth(); if value != "" { text(value, 12.5).color(.text2).lines(1).maxWidth(120) }; if run != none and not red { symbol("caret-right", 12).color(.text3) } }.padding(12, 9).round(7).hover().press(0.98).onTap { if run != none { run() } } }
+component block_(name) { text(name, 11.5).weight(600).color(.text3).padding(left: 12, top: 10, bottom: 2) }
+component panelTop(name, back = none) { row(gap: 4) { if back != none { iconButton("caret-left", tip: "Back") { back() } } else { gap(8) }; text(name, 14.5).weight(600).lines(1).fillWidth(); iconButton("x", tip: "Close") { panel = none } }.height(52).padding(8, 0) }
+component keptThumbs(p) { if p.kept != none and p.what == "media" and not p.kept.empty { row(gap: 6) { for m in p.kept.take(4) { let x = m; stack { let h = x.kind == "photo" and x.media.path != none ? x.media.path : x.media.thumb ?? ""; if h != "" { photo(h) } else { symbol(SIGNS[x.kind], 20).color(.text3) } }.size(64, 64).round(7).clip().background(.field).press(0.95).onTap { look_(x) } }; gap() }.padding(12, 2) } }
+func muteText(c) { return not c.muted ? t("Off") : c.mutedTill < 0 ? t("Always") : t("Until {}", shortTime(c.mutedTill)) }
+component handle_(h) { if (h ?? "") != "" { line_("at", h, "", { clip.set("https://t.me/" + h); hint_(t("Copied")) }) } }
+component common(p) { let c = p.row
+    line_("images", "Media, links and files", "", { p.page = "media"; if p.kept == none or p.what != "media" { media_("media") } }); keptThumbs(p)
+    if not c.mine { line_(c.muted ? "bell-slash" : "bell", "Mute", muteText(c), { if c.muted { order("mute", [chat: c.id, till: 0]) } else { form = [kind: "mute", chat: c.id] } }) }
+    if c.kind == "person" or c.kind == "group" and p.g?.mayChange == true { line_("timer", "Disappearing messages", c.timer > 0 ? span(c.timer) : t("Off"), { form = [kind: "timer", chat: c.id, secs: c.timer] }) }
+}
+component big_(c, name, sub, w = 104) { column(gap: 4, align: .center) { stack { face(c.id, c.pic, name, c.tint, w, c.kind) }.press(0.96).onTap { seeFace(c.id, name) }; gap(6); row(gap: 5) { gap(); text(name, 18).weight(600).lines(3); if c.real { symbol("seal-check.fill", 17).color(.accent) }; gap() }; if sub != "" { text(sub, 13).color(.text2) } }.padding(16, 8).fillWidth() }
+func seeFace(id, name) { if id == me() { return }; try { let p = ask("face", [id: id]); if (p ?? "") != "" { let a = try pictures.about(p); show_ = [path: p, name: name, list: [], about: a] } } catch e { oops(e) } }
+
+component aboutPerson(p) { let c = p.row; let x = p.p
+    big_(c, c.name, c.mine ? t("Only you see this") : c.bot ? t("Bot") : lastSeen(c.id))
+    if x != none and not c.mine {
+        if not c.bot { row(gap: 8) { gap(); button(x.saved ? "Edit contact" : "Add to contacts", symbol: x.saved ? "pencil-simple" : "user-plus") { form = [kind: "contact", id: x.id, phone: x.phone, first: x.first, last: x.last, saved: x.saved] }; gap() }.padding(12, 2) }
+        if x.about != "" { block_("About"); text(x.about, 13.5).padding(12, 2) }
+        if x.phone != "" { line_("phone", x.phone, "", { clip.set(x.phone); hint_(t("Copied")) }) }
+        handle_(x.handle)
+    }
+    gap(4); common(p)
+    if x != none and not x.shared.empty { block_(t(x.shared.count == 1 ? "One group in common" : "{} groups in common", x.shared.count)); for g in x.shared { let y = g; stack { someone(y, y.people > 0 ? t("{} members", few(y.people)) : "", 36, "group") }.id(y.id).onTap { go(y.id) } } }
+    gap(6); if x != none and not c.mine { line_("prohibit", x.blocked ? t("Unblock") : t("Block…"), "", { block_ask(x) }, true) }; line_("eraser", "Clear chat…", "", { clear_(c) }, true); line_("trash", "Delete chat…", "", { remove_(c) }, true)
+}
+func block_ask(x) { if x.blocked { order("block", [id: x.id, on: false]); x.blocked = false } else if confirm(t("Block “{}”?", x.name), "They cannot write to you any more. They are not told.", yes: "Block", red: true) { order("block", [id: x.id, on: true]); x.blocked = true } }
+
+component memberRow(p, x) { let g = p.g; row(gap: 10) { face(x.id, x.pic, x.name, x.tint, 34, "member"); column(gap: 0) { text(x.me ? t("You") : x.name, 13.5).weight(600).lines(1); let s = x.me ? t("online") : lastSeen(x.id); if s != "" { text(s, 11.5).color(seen_[x.id]?.online == true ? .accent : .text2).lines(1) } }.fillWidth(); if x.admin { row { text(t(x.chief ? "Owner" : "Admin"), 10.5).weight(600).color(.accent) }.padding(7, 2).round(7).background(.accent.fade(0.14)) } }.padding(9, 6).round(8).hover().press(0.985).id(x.id).onTap { person(x.id) }
+    .context { if not x.me { command(t("Write to {}", x.name), symbol: "chat-circle") { go(x.id) } }; if g.admin and not x.me and not x.chief { line(); command(x.admin ? "Take the admin role" : "Make admin", symbol: "shield-check") { order("members", [chat: g.id, who: [x.id], what: x.admin ? "demote" : "promote"]); x.admin = not x.admin }; command("Remove from the group…", symbol: "user-minus", red: true) { if confirm(t("Remove “{}” from the group?", x.name), "", yes: "Remove", red: true) { order("members", [chat: g.id, who: [x.id], what: "remove"]); g.people.remove(x) } } } } }
+component aboutGroup(p) { let c = p.row; let g = p.g; let ch = c.kind == "channel"
+    big_(c, c.name, g == none ? "" : ch ? t("{} followers", few(g.count)) : t("Group · {} members", few(g.count)))
+    if g != none {
+        if g.mayChange { row(gap: 8) { gap(); button("Edit", symbol: "pencil-simple") { form = [kind: "group", chat: g.id, name: g.name, about: g.about, pic: "", was: g.copy().merge([pic: c.pic, tint: c.tint])] }; if g.mayAdd and not ch { button("Add", symbol: "user-plus") { addTo(g) } }; gap() }.padding(12, 2) }
+        if g.about != "" { block_("Description"); text(g.about, 13.5).padding(12, 2) }
+        handle_(g.handle)
+        if g.made > 0 { small(t("Made on {}", when(g.made, as: "d MMMM yyyy"))).padding(12, 4) }
+    }
+    common(p)
+    if g != none {
+        if g.mayAdd and g.admin { line_("link-simple", "Invite with a link", "", { p.page = "link"; if (g.link ?? "") == "" { try { g.link = ask("link", [chat: g.id]) } catch e { oops(e); p.page = "" } } }) }
+        if not ch or g.admin { block_(t(ch ? "Followers" : "Members")); if g.people.count > 12 { row { search($p.find) }.padding(10, 2) }
+            let q = p.find.trim(); let l = q == "" ? g.people : g.people.filter({ it.name.like(q) }); for x in l.take(p.all == true ? 200 : 40) { memberRow(p, x) }; if l.count > 40 and p.all != true { line_("caret-down", t("Show more"), "", { p.all = true }) } }
+        gap(6); if g.in { line_("sign-out", ch ? "Unfollow…" : "Leave group…", "", { leave_(c) }, true) } else { line_("trash", "Remove from the list", "", { drop1(c) }, true) }
+    }
+}
+component mediaPage(p) { panelTop("Media, links and files", { p.page = "" }); row { segment([[id: "media", name: "Media"], [id: "files", name: "Files"], [id: "links", name: "Links"], [id: "voice", name: "Voice"], [id: "music", name: "Music"]], p.what) { v in media_(v) } }.padding(8, 2).padding(bottom: 8)
+    if p.kept == none or p.wait { stack { ring(none, 22) }.fill() } else if p.kept.empty { nothing("images", "No Items", "") }
+    else { scroll { if p.what == "media" { grid(columns: 3, gap: 4) { for m in p.kept { let x = m; stack { let h = x.kind == "photo" and x.media.path != none ? x.media.path : x.media.thumb ?? ""; if h != "" { photo(h) } else { symbol(SIGNS[x.kind], 22).color(.text3) }; if x.kind == "film" { row(gap: 3) { symbol("video-camera.fill", 11).color(#ffffff); text(clockText(x.media.secs ?? 0), 10).color(#ffffff) }.padding(5, 1).round(7).background(#00000073).at(0, 1).offset(4, -4) } }.size(92, 92).round(7).clip().background(.field).id(x.id).press(0.94).onTap { look_(x) }.context { keptMenu(x) } } }.padding(12, 4) }
+        else { column(gap: 6, align: .fill) { for m in p.kept { let x = m; column(gap: 3, align: .fill) { if x.kind == "file" { fileRow(x, .text) } else if x.link != none { linkCard(x, .text) } else if x.media != none and x.kind in ["voice", "sound"] { if (x.media.title ?? "") != "" { text(x.media.title, 12.5).weight(600).lines(1) }; voiceRow(x, .text, 270) } else { text(x.text, 13).lines(4).padding(8, 6).round(8).background(.field) }; small((x.me ? t("You") : x.who) + " · " + fullTime(x.time)).padding(4, 0) }.id(x.id).context { keptMenu(x) } } }.padding(12, 4) } }.fill().id(p.what) } }
+component keptMenu(x) { command("Show in the chat", symbol: "chat-circle") { jump(x.id) }; if x.media != none { command("Save as…", symbol: "download-simple") { keep_([x]) } }; command("Forward…", symbol: "arrow-bend-up-right") { forward([x]) } }
+component linkPage(p) { let g = p.g; panelTop("Invite with a link", { p.page = "" }); column(gap: 14, align: .center) { gap(8); small("Whoever has this link can come in. Give it only to people you trust."); if (g.link ?? "") == "" { ring(none, 24) } else { stack { qr(g.link, 170) }.padding(14).round(10).background(#ffffff).enter(.pop); text(g.link.after("://"), 12.5).color(.accent).lines(2); button("Copy the link", symbol: "copy", style: .main) { clip.set(g.link); hint_(t("Copied")) }; button("Make a new link", style: .plain) { if confirm("Make a new link?", "The old one does not work any more.", yes: "New link", red: true) { try { g.link = ask("link", [chat: g.id]) } catch e { oops(e) } } } } }.padding(16, 4) }
+
+component panel_() { let p = panel; column(gap: 0, align: .fill) {
+    if p.page == "media" { mediaPage(p) } else if p.page == "link" { linkPage(p) }
+    else { panelTop(p.kind == "person" ? "Info" : p.kind == "channel" ? "Channel" : "Group"); scroll { column(gap: 1, align: .fill) { if p.kind == "person" { aboutPerson(p) } else { aboutGroup(p) } }.padding(6, 0).padding(bottom: 14) }.fill().id("about" + p.id) }
+}.width(310).fillHeight() }
+
+func addTo(g) { let f = [kind: "members", chat: g.id, picks: [], find: "", list: none]; form = f; spawn { let had = g.people.map({ it.id }); f.list = ((try ask("people")) ?? []).filter({ not (it.id in had) }) } }

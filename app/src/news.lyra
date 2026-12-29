@@ -1,0 +1,138 @@
+// What TDLib has told so far. It sends every person, group and chat before it is spoken of, and every change.
+var users = [:]; var basics = [:]; var supers = [:]; var rooms = [:]; var files_ = [:]; var scopes = [:]
+var self_ = ""                 // who we are
+var wire_ = "Connecting"       // how the line is
+var wanted = [:]               // files that were asked for, and whose face they are
+var full = [:]                 // lists of chats that have come whole
+state folders = []
+func forget() { users = [:]; basics = [:]; supers = [:]; rooms = [:]; files_ = [:]; wanted = [:]; full = [:]; folders = []; self_ = "" }
+
+func news(m) {
+    match m["@type"] {
+        "updateAuthorizationState" { door(m.authorization_state) }
+        "updateConnectionState" { wire_ = m.state["@type"].after("connectionState"); stand() }
+        "updateOption" { if m.name == "my_id" { self_ = str(m.value.value ?? "") } }
+        "updateUser" { let u = m.user; users[str(u.id)] = u; seenAs(u.id, u.status); worn(u.id) }
+        "updateUserStatus" { let u = users[str(m.user_id)]; if u != none { u.status = m.status }; seenAs(m.user_id, m.status) }
+        "updateBasicGroup" { basics[str(m.basic_group.id)] = m.basic_group; worn(-m.basic_group.id); regroup(-m.basic_group.id) }
+        "updateSupergroup" { let s = m.supergroup; supers[str(s.id)] = s; let id = -1000000000000 - s.id; worn(id); regroup(id) }
+        "updateNewChat" { let c = m.chat; c.spots = [:]; c.acts = [:]; for p in c.positions { spot(c, p) }; rooms[str(c.id)] = c; stale = true }
+        "updateChatTitle" { change(m, { c in c.title = m.title }) }
+        "updateChatPhoto" { change(m, { c in c.photo = m.photo; faces.remove(str(c.id)) }) }
+        "updateChatPermissions" { change(m, { c in c.permissions = m.permissions }) }
+        "updateChatLastMessage" { change(m, { c in c.last_message = m.last_message; for p in m.positions { spot(c, p) } }) }
+        "updateChatPosition" { change(m, { c in spot(c, m.position) }) }
+        "updateChatReadInbox" { change(m, { c in c.last_read_inbox_message_id = m.last_read_inbox_message_id; c.unread_count = m.unread_count }) }
+        "updateChatReadOutbox" { change(m, { c in c.last_read_outbox_message_id = m.last_read_outbox_message_id }); readUpTo(str(m.chat_id), m.last_read_outbox_message_id) }
+        "updateChatNotificationSettings" { change(m, { c in c.notification_settings = m.notification_settings }) }
+        "updateScopeNotificationSettings" { scopes[m.scope["@type"].after("notificationSettingsScope")] = m.notification_settings; for k, c in rooms { c.row = none }; stale = true }
+        "updateChatDraftMessage" { change(m, { c in c.draft_message = m.draft_message; for p in m.positions { spot(c, p) } }) }
+        "updateChatIsMarkedAsUnread" { change(m, { c in c.is_marked_as_unread = m.is_marked_as_unread }) }
+        "updateChatUnreadMentionCount", "updateMessageMentionRead" { change(m, { c in c.unread_mention_count = m.unread_mention_count }) }
+        "updateChatMessageAutoDeleteTime" { change(m, { c in c.message_auto_delete_time = m.message_auto_delete_time }) }
+        "updateChatBlockList" { change(m, { c in c.block_list = m.block_list }) }
+        "updateChatAction" { acted(m) }
+        "updateChatFolders" { folders = m.chat_folders.map({ [id: "f" + it.id, name: it.name.text.text] }); if filter.starts("f") and not folders.some({ it.id == filter }) { filter = "all" } }
+        "updateUnreadChatCount" { if m.chat_list["@type"] == "chatListMain" { counts.unread = m.unread_unmuted_count + m.marked_as_unread_unmuted_count; badge_() } }
+        "updateNewMessage" { came(m.message) }
+        "updateMessageSendSucceeded" { swap_(m.old_message_id, m.message); if set_.sound and front and str(m.message.chat_id) == at { spawn { try board.ask("sound", "sent") } } }
+        "updateMessageSendFailed" { swap_(m.old_message_id, m.message); oops(said_(m.error)) }
+        "updateMessageContent" { let o = shown(m); if o != none { fresh_body(o, m.new_content) }; let c = rooms[str(m.chat_id)]; if c?.last_message != none and c.last_message.id == m.message_id { c.last_message.content = m.new_content; c.row = none; stale = true } }
+        "updateMessageEdited" { let o = shown(m); if o != none { o.edited = m.edit_date > 0 } }
+        "updateMessageInteractionInfo" { let o = shown(m); if o != none { around_(o, m.interaction_info) } }
+        "updateMessageIsPinned" { let o = shown(m); if o != none { o.pin = m.is_pinned }; if talk != none and talk.id == str(m.chat_id) { spawn { pins_() } } }
+        "updateMessageContentOpened" { let o = shown(m); if o != none { o.status = 4 } }
+        "updateDeleteMessages" { if m.is_permanent and talk != none and talk.id == str(m.chat_id) { let l = m.message_ids; talk.msgs = talk.msgs.filter({ not (it.n in l) }) } }
+        "updateFile" { filed(m.file) }
+        else { }
+    }
+}
+func change(m, f) { let c = rooms[str(m.chat_id)]; if c == none { return }; f(c); c.row = none; stale = true }
+func worn(id) { let c = rooms[str(id)]; if c != none { c.row = none; stale = true } }
+func regroup(id) { if talk != none and talk.id == str(id) { spawn { group_() } } }
+func shown(m) { return talk == none or talk.id != str(m.chat_id) ? none : talk.msgs.find({ it.n == m.message_id }) }
+
+/// Where a chat stands in the lists: among all, in the archive, in a folder.
+func listName(l) { let k = l["@type"]; return k == "chatListMain" ? "main" : k == "chatListArchive" ? "archive" : "f" + l.chat_folder_id }
+func listOf(s) { return s == "archive" or s == "archived" ? ["@type": "chatListArchive"] : s.starts("f") ? ["@type": "chatListFolder", chat_folder_id: s.slice(1).number()] : ["@type": "chatListMain"] }
+func spot(c, p) { let k = listName(p.list); let n = str(p.order).number() ?? 0; if n > 0 { c.spots[k] = [n: n, pin: p.is_pinned] } else { c.spots.remove(k) } }
+
+func seenAs(id, s) {
+    let k = typ(s)
+    seen_[str(id)] = k == "userStatusOnline" ? [online: s.expires > now(), last: s.expires] : k == "userStatusOffline" ? [online: false, last: s.was_online] : k == "userStatusRecently" ? [online: false, words: "last seen recently"] : k == "userStatusLastWeek" ? [online: false, words: "last seen within a week"] : k == "userStatusLastMonth" ? [online: false, words: "last seen within a month"] : [online: false]
+}
+func acted(m) {
+    let c = rooms[str(m.chat_id)]; if c == none { return }
+    let k = m.action["@type"].after("chatAction"); let w = m.sender_id.user_id ?? m.sender_id.chat_id
+    if k == "Cancel" { c.acts.remove(str(w)) } else { c.acts[str(w)] = [what: k.starts("Recording") ? "voice" : k.starts("Uploading") ? "file" : k == "ChoosingSticker" ? "sticker" : "words", at: now()] }
+    writes(c)
+}
+func writes(c) { c.row = none; stale = true; if talk != none and talk.id == str(c.id) { talk.row = rowOf(c) } }
+/// Who has begun to write and never sent it is not writing any more.
+func tidyActs() { for k, c in rooms { if c.acts.count > 0 { let n = c.acts.count; for w, a in c.acts.copy() { if now() - a.at > 6 { c.acts.remove(w) } }; if c.acts.count != n { writes(c) } } } }
+
+// Files
+func have(f) { return f == none ? none : files_[str(f.id)] ?? f }
+func here_(f) { let x = have(f); return x != none and x.local.is_downloading_completed ? x.local.path : "" }
+func want(f, prio, face_ = none) {
+    let k = str(f.id); if wanted[k] != none or have(f).local.can_be_downloaded != true { return }
+    wanted[k] = [face: face_]
+    spawn { try td("downloadFile", [file_id: f.id, priority: prio, offset: 0, limit: 0, synchronous: false]) }
+}
+/// Something of a file is here, or all of it.
+func filed(f) {
+    let k = str(f.id); files_[k] = f; let done_ = f.local.is_downloading_completed; let p = done_ ? f.local.path : ""
+    let w = wanted[k]
+    if done_ and w != none and w.face != none { faces[w.face] = p; wanted.remove(k); return }
+    let see = { o in
+        let d = o.media
+        if d != none { if d.fid == f.id { d.here = done_; d.busy = f.local.is_downloading_active and not done_; d.part = f.size > 0 ? f.local.downloaded_size / f.size : 0; if done_ { d.path = p } }; if d.tfid == f.id and done_ { d.thumb = p } }
+        if done_ and o.link?.tfid == f.id { o.link.thumb = p }
+        if done_ and o.reply?.tfid == f.id { o.reply.thumb = p }
+    }
+    if talk != none { for o in talk.msgs { see(o) }; for o in talk.pins { see(o) } }
+    if panel?.kept != none { for o in panel.kept { see(o) } }
+    if done_ and stickers_ != none { for s in stickers_ { if s.fid == f.id { s.path = p } } }
+    if done_ { wanted.remove(k) }
+}
+
+// The way in
+state byNumber = false
+func door(s) {
+    let k = s["@type"].after("authorizationState"); let was = net.state
+    match k {
+        "WaitTdlibParameters" { spawn { unlock() } }
+        "WaitPhoneNumber" { code = none; net = [state: "phone", wrong: ""]; if not byNumber { spawn { try { td("requestQrCodeAuthentication", [other_user_ids: []]) } catch e { byNumber = true; oops(e) } } } }
+        "WaitOtherDeviceConfirmation" { code = [text: s.link]; if was != "qr" { net = [state: "qr", wrong: ""] } }
+        "WaitCode" { let i = s.code_info; net = [state: "code", wrong: "", phone: i.phone_number, how: i.type["@type"].after("authenticationCodeType"), length: i.type.length ?? 5, next: i.next_type != none, at: now(), wait: i.timeout ?? 0] }
+        "WaitPassword" { net = [state: "password", wrong: "", hint: s.password_hint] }
+        "WaitEmailAddress" { net = [state: "mail", wrong: ""] }
+        "WaitEmailCode" { net = [state: "mailcode", wrong: "", mail: s.code_info?.email_address_pattern ?? ""] }
+        "WaitRegistration" { net = [state: "new", wrong: ""] }
+        "WaitPremiumPurchase" { net = [state: "broken", text: t("Telegram asks this number to pay before it can sign in. That works only in Telegram’s own app.")] }
+        "Ready" { code = none; spawn { enter_() } }
+        "LoggingOut", "Closing", "Closed" { if not leaving { shut(); chats = []; faces = [:]; seen_ = [:]; panel = none; tab = "chats"; byNumber = false; net = [state: "out"] } }
+        else { }
+    }
+}
+/// The key of the app, and where what is kept is kept: in a database that only this computer can open.
+func unlock() {
+    let k = apiKey(); if k == none { net = [state: "key", wrong: ""]; return }
+    if net.state == "key" { net = [state: "connecting"] }
+    var lock = try secret.get("lock") ?? ""; if lock == "" { lock = (uuid() + uuid()).base64(); try secret.set("lock", lock) }
+    try { td("setTdlibParameters", [use_test_dc: false, database_directory: files.path("app:data/words"), files_directory: files.path("app:data/files"), database_encryption_key: lock, use_file_database: true, use_chat_info_database: true, use_message_database: true, use_secret_chats: false, api_id: k.id, api_hash: k.hash, system_language_code: app.lang, device_model: "astraOS", system_version: str(app.system ?? "27"), application_version: app.version]) }
+    catch e { if ownKey != none { ownKey = none; net = [state: "key", wrong: str(e)] } else { net = [state: "broken", text: str(e)] } }
+}
+/// It came with the package, or was written at the first start.
+save ownKey = none
+func apiKey() { if demo { return [id: 1, hash: ""] }; if ownKey != none { return ownKey }; let p = try app.program("api.json"); return p == none ? none : try files.read(p).json() }
+func enter_() {
+    try {
+        let u = td("getMe"); self_ = str(u.id); users[self_] = u
+        net = [state: "online", me: self_, name: nameOf_(u), phone: "+" + u.phone_number, pic: facePic(u.id, u.profile_photo)]
+        stand(); more_("main"); more_("archive"); stale = true
+    } catch e { oops(e) }
+}
+/// More of the list of chats, until all are here.
+func more_(list, n = 100) { if full[list] == true { return }; try { td("loadChats", [chat_list: listOf(list), limit: n]) } catch e { full[list] = true }; stale = true }
+func stand() { if net.me == none { return }; let s = wire_ == "Ready" ? "online" : wire_ == "WaitingForNetwork" ? "late" : wire_ == "Updating" ? "syncing" : "connecting"; if net.state != s { net.state = s } }

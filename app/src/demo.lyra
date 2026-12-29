@@ -1,0 +1,109 @@
+// A small world of its own, to look at the app without an account: TELEGRAM_DEMO=1. Nothing here speaks with
+// Telegram, and nobody in it exists. The answers have the shape of those of TDLib.
+var dn = 9000 * 1048576
+var world = [:]          // messages by chat
+func dUser(id, a, b, tel, name, status, more = [:]) { let u = ["@type": "user", id: id, first_name: a, last_name: b, phone_number: tel, usernames: name == "" ? none : [active_usernames: [name]], status: ["@type": status[0], expires: now() + 9999, was_online: now() - (status[1] ?? 0)], profile_photo: none, is_contact: true, type: ["@type": "userTypeRegular"], verification_status: none]; for k, v in more { u[k] = v }; news(["@type": "updateUser", user: u]) }
+func dText(s, e = []) { return ["@type": "messageText", text: ["@type": "formattedText", text: s, entities: e], link_preview: none] }
+func dMsg(chat, from, ago, content, more = [:]) {
+    dn += 1048576
+    let m = ["@type": "message", id: dn, chat_id: chat, sender_id: from < 0 ? ["@type": "messageSenderChat", chat_id: from] : ["@type": "messageSenderUser", user_id: from], is_outgoing: from == 1001, is_pinned: false, is_channel_post: false, date: floor(now() - ago), edit_date: 0, interaction_info: none, reply_to: none, content: content, media_album_id: "0"]
+    for k, v in more { m[k] = v }
+    if world[str(chat)] == none { world[str(chat)] = [] }; world[str(chat)].add(m); return m
+}
+func dTaps(l) { return ["@type": "messageInteractionInfo", view_count: l[0] ?? 0, forward_count: 0, reactions: [reactions: l.drop(1).map({ [type: ["@type": "reactionTypeEmoji", emoji: it[0]], total_count: it[1], is_chosen: it[2], recent_sender_ids: []] })]] }
+func dChat(id, title, type, unread, order_, more = [:]) {
+    let l = world[str(id)] ?? []; let c = ["@type": "chat", id: id, title: title, type: type, photo: none, permissions: [can_send_basic_messages: true, can_invite_users: true, can_pin_messages: true, can_change_info: false], last_message: l.last, positions: [["@type": "chatPosition", list: ["@type": "chatListMain"], order: str(order_), is_pinned: false]], is_marked_as_unread: false, unread_count: unread, unread_mention_count: 0, last_read_inbox_message_id: unread > 0 and l.count > unread ? l[l.count - unread - 1].id : dn, last_read_outbox_message_id: dn, notification_settings: ["@type": "chatNotificationSettings", use_default_mute_for: true, mute_for: 0], message_auto_delete_time: 0, block_list: none, draft_message: none]
+    for k, v in more { c[k] = v }; news(["@type": "updateNewChat", chat: c])
+}
+func demoBegin() {
+    let on = ["userStatusOnline"]; let off = { s in ["userStatusOffline", s] }
+    self_ = "1001"
+    dUser(1001, "Ada", "Rossi", "390000000001", "ada", on)
+    dUser(1002, "Marta", "Bianchi", "390000000002", "marta", on); dUser(1003, "Luca", "Conti", "390000000003", "", off(840)); dUser(1004, "Giulia", "Ferri", "390000000004", "giulia", off(7200)); dUser(1005, "Noah", "Weber", "490000000005", "noahw", ["userStatusRecently"]); dUser(1006, "Chloé", "Martin", "330000000006", "", on)
+    dUser(1007, "Weather", "", "", "weather_bot", ["userStatusEmpty"], [type: ["@type": "userTypeBot"], is_contact: false])
+    dUser(1008, "Tomás", "Silva", "351000000008", "", off(90000))
+    let sg = { id, ch, n, s, name in news(["@type": "updateSupergroup", supergroup: ["@type": "supergroup", id: id, usernames: name == "" ? none : [active_usernames: [name]], date: 1690000000, status: s, member_count: n, is_channel: ch, verification_status: [is_verified: ch]]]) }
+    sg(501, true, 48210, ["@type": "chatMemberStatusMember"], "skywatch"); sg(502, false, 6, ["@type": "chatMemberStatusCreator", is_member: true], "")
+    news(["@type": "updateBasicGroup", basic_group: ["@type": "basicGroup", id: 601, member_count: 4, status: ["@type": "chatMemberStatusMember"], is_active: true]])
+    dMsg(1002, 1002, 90000, dText("Have you seen the photos of the lake?")); dMsg(1002, 1001, 89900, dText("Not yet! Send them 😍"))
+    let q = dMsg(1002, 1002, 5400, dText("On Saturday we go back, are you coming? The train leaves at 9:10 from platform 4.", [["@type": "textEntity", offset: 60, length: 4, type: ["@type": "textEntityTypeBold"]]]))
+    dMsg(1002, 1001, 5300, dText("Yes, gladly! I bring the bread and the cheese 🧀"), [reply_to: ["@type": "messageReplyToMessage", chat_id: 1002, message_id: q.id, quote: none, content: none], interaction_info: dTaps([0, ["❤", 1, false]])])
+    dMsg(1002, 1002, 5200, ["@type": "messageVoiceNote", voice_note: [duration: 14, waveform: unwave((0..100).map({ 0.25 + 0.7 * abs(sin(it * 0.37) * cos(it * 0.11)) })), voice: dFile(21, 42000)], caption: [text: "", entities: []], is_listened: false])
+    dMsg(1002, 1001, 5100, ["@type": "messageDocument", document: [file_name: "Timetable of the trains.pdf", thumbnail: none, document: dFile(22, 384000)], caption: [text: "", entities: []]])
+    dMsg(1002, 1002, 400, dText("Perfect, thank you!")); dMsg(1002, 1002, 380, ["@type": "messageAnimatedEmoji", emoji: "🎉", animated_emoji: none]); dMsg(1002, 1002, 60, dText("See you on Saturday then. And do not forget the camera: marta.example has the list", [["@type": "textEntity", offset: 56, length: 13, type: ["@type": "textEntityTypeUrl"]]]))
+    let g = -1000000000502; let gm = { from, ago, s, more in dMsg(g, from, ago, dText(s), more) }
+    dMsg(g, 1001, 200000, ["@type": "messageSupergroupChatCreate", title: "Trip to the lake"]); dMsg(g, 1001, 199000, ["@type": "messageChatAddMembers", member_user_ids: [1002, 1003, 1004]])
+    gm(1003, 9000, "Who has a car?", [:]); gm(1004, 8900, "I do, four seats and room for the tent ⛺", [interaction_info: dTaps([0, ["👍", 3, true], ["🔥", 2, false]])])
+    dMsg(g, 1004, 8000, ["@type": "messagePoll", poll: [question: [text: "When do we leave?"], options: [[text: [text: "Friday evening"], voter_count: 1, vote_percentage: 20, is_chosen: false], [text: [text: "Saturday morning"], voter_count: 4, vote_percentage: 80, is_chosen: true]], total_voter_count: 5, is_anonymous: false, allows_multiple_answers: false, is_closed: false, type: ["@type": "pollTypeRegular"]]])
+    dMsg(g, 1003, 7000, ["@type": "messageVenue", venue: [location: [latitude: 45.98, longitude: 9.25], title: "The old mill", address: "Lake road 12"]]); gm(1001, 6900, "Beautiful place", [:]); gm(1004, 700, "Then it is settled: Saturday, 9 o’clock", [:])
+    let ch = -1000000000501; let post = { ago, s, v, taps in dMsg(ch, ch, ago, dText(s), [is_channel_post: true, interaction_info: dTaps([v] + taps)]) }
+    post(100000, "Tonight the sky is clear over most of the south.", 18200, [["👍", 210, false]]); post(3000, "Jupiter is up already after sunset. Look to the east, a little above the roofs: it is the brightest point.", 9120, [["🔥", 184, false], ["❤", 96, true]])
+    dMsg(1003, 1001, 30000, dText("Did it arrive?")); dMsg(1003, 1003, 29000, ["@type": "messageCall", is_video: false, discard_reason: ["@type": "callDiscardReasonHungUp"], duration: 184]); dMsg(1005, 1005, 50000, dText("Danke, bis morgen!")); dMsg(-601, 1006, 60000, dText("À demain tout le monde")); dMsg(1001, 1001, 70000, dText("Passport: renew before March")); dMsg(1007, 1007, 40000, dText("Tomorrow: sun, 9° to 17°. Little wind."), [reply_markup: ["@type": "replyMarkupInlineKeyboard", rows: [[[text: "Three days", type: ["@type": "inlineKeyboardButtonTypeCallback", data: "eA=="]], [text: "Map", type: ["@type": "inlineKeyboardButtonTypeUrl", url: "https://example.org"]]]]]])
+    dMsg(1008, 1008, 400000, dText("Feliz ano novo!"))
+    let p = { id in ["@type": "chatTypePrivate", user_id: id] }; let s_ = { id, c in ["@type": "chatTypeSupergroup", supergroup_id: id, is_channel: c] }
+    dChat(1002, "Marta Bianchi", p(1002), 3, 990); dChat(g, "Trip to the lake", s_(502, false), 1, 980, [last_read_outbox_message_id: 0]); dChat(ch, "Skywatch", s_(501, true), 0, 970, [notification_settings: [use_default_mute_for: false, mute_for: 2147483647]])
+    dChat(1003, "Luca Conti", p(1003), 0, 960, [draft_message: [content: [text: [text: "I will bring it on"]]]]); dChat(1007, "Weather", p(1007), 0, 955); dChat(1005, "Noah Weber", p(1005), 0, 950); dChat(-601, "Course de français", ["@type": "chatTypeBasicGroup", basic_group_id: 601], 0, 940); dChat(1001, "Ada", p(1001), 0, 930)
+    dChat(1008, "Tomás Silva", p(1008), 0, 0, [positions: [["@type": "chatPosition", list: ["@type": "chatListArchive"], order: "20", is_pinned: false]]])
+    let c = rooms["1002"]; c.spots.main.pin = true; c.spots.main.n = 9000
+    news(["@type": "updateChatFolders", chat_folders: [[id: 2, name: [text: [text: "Travel"]]]]]); news(["@type": "updateUnreadChatCount", chat_list: ["@type": "chatListMain"], unread_unmuted_count: 2, marked_as_unread_unmuted_count: 0])
+    for k in ["1002", str(g)] { rooms[k].spots.f2 = [n: 5, pin: false] }
+    wire_ = "Ready"; let door_ = app.env("TELEGRAM_DOOR") ?? ""
+    if door_ == "qr" { net = [state: "qr"]; code = [text: "tg://login?token=demo-demo-demo-demo-demo"]; return }
+    if door_ != "" { net = [state: door_, wrong: "", phone: "+39 000 000 0001", how: "TelegramMessage", length: 5, next: true, hint: "the lake", mail: "a…@example.org"]; return }
+    full = [main: true, archive: true]; enter_()
+    every_ = true
+}
+state every_ = false
+func dFile(id, size) { return ["@type": "file", id: id, size: size, expected_size: size, local: [path: "", can_be_downloaded: false, is_downloading_active: false, is_downloading_completed: false, downloaded_size: 0]] }
+func dErr(s) { return ["@type": "error", message: s] }
+func demoTd(what, w) {
+    let l = w.chat_id != none ? world[str(w.chat_id)] ?? [] : []
+    match what {
+        "getMe" { return users["1001"] }
+        "getUser" { return users[str(w.user_id)] ?? dErr("Not found") }
+        "createPrivateChat" { if rooms[str(w.user_id)] == none { dChat(w.user_id, nameOf_(users[str(w.user_id)]), ["@type": "chatTypePrivate", user_id: w.user_id], 0, 0) }; return rooms[str(w.user_id)] }
+        "getChatHistory" { let r = l.reversed().filter({ w.from_message_id == 0 or it.id < w.from_message_id - (w.offset < 0 ? -99 * 1048576 : 0) }); return [messages: r.take(w.limit)] }
+        "getMessage", "getRepliedMessage" { return l.find({ it.id == w.message_id }) != none and what == "getMessage" ? l.find({ it.id == w.message_id }) : what == "getRepliedMessage" ? l.find({ it.id == l.find({ x in x.id == w.message_id })?.reply_to?.message_id }) ?? dErr("Not found") : dErr("Not found") }
+        "searchChatMessages" { let k = typ(w.filter) ?? ""; return [messages: l.reversed().filter({ k == "searchMessagesFilterPinned" ? it.is_pinned : k == "searchMessagesFilterDocument" ? it.content["@type"] == "messageDocument" : k == "searchMessagesFilterVoiceAndVideoNote" ? it.content["@type"] == "messageVoiceNote" : k == "" ? w.query != "" and (it.content.text?.text ?? "").like(w.query) : false })] }
+        "searchMessages" { let r = []; for k, v in world { r.addAll(v.filter({ (it.content.text?.text ?? "").like(w.query) })) }; return [messages: r] }
+        "searchChats" { return [chat_ids: rooms.values.filter({ it.title.like(w.query) }).map({ it.id })] }
+        "searchContacts", "getContacts" { return [user_ids: users.values.filter({ it.is_contact and it.id != 1001 and (w.query == none or nameOf_(it).like(w.query)) }).map({ it.id })] }
+        "searchPublicChats" { return [chat_ids: []] }
+        "getUserFullInfo" { return [bio: [text: w.user_id == 1002 ? "Trains, lakes and bread" : ""], block_list: none, group_in_common_count: w.user_id < 1005 ? 1 : 0, bot_info: none, birthdate: none] }
+        "getGroupsInCommon" { return [chat_ids: [-1000000000502]] }
+        "getSupergroupFullInfo" { return [description: w.supergroup_id == 501 ? "What there is to see in the sky tonight." : "Two days at the lake, in spring", invite_link: [invite_link: "https://t.me/+DemoDemoDemo"], member_count: supers[str(w.supergroup_id)].member_count, can_get_members: w.supergroup_id == 502] }
+        "getSupergroupMembers" { return [members: [1001, 1002, 1003, 1004, 1005, 1006].map({ [member_id: ["@type": "messageSenderUser", user_id: it], status: ["@type": it == 1001 ? "chatMemberStatusCreator" : it == 1004 ? "chatMemberStatusAdministrator" : "chatMemberStatusMember"]] })] }
+        "getBasicGroupFullInfo" { return [description: "", invite_link: none, members: [1001, 1006, 1005, 1003].map({ [member_id: ["@type": "messageSenderUser", user_id: it], status: ["@type": it == 1006 ? "chatMemberStatusCreator" : "chatMemberStatusMember"]] })] }
+        "getUserPrivacySettingRules" { return [rules: [["@type": w.setting["@type"].ends("PhoneNumber") ? "userPrivacySettingRuleAllowContacts" : "userPrivacySettingRuleAllowAll"]]] }
+        "getBlockedMessageSenders" { return [senders: []] }
+        "getActiveSessions" { return [sessions: [[id: "1", is_current: true, application_name: "Telegram (for astraOS)", application_version: app.version, device_model: "astraOS", platform: "", location: "Italy", last_active_date: now()], [id: "2", is_current: false, application_name: "Telegram Android", application_version: "12.1", device_model: "Pixel 9", platform: "Android 16", location: "Italy", last_active_date: now() - 1200]]] }
+        "getStorageStatisticsFast" { return [files_size: 412000000, database_size: 38000000, file_count: 812] }
+        "getFavoriteStickers", "getRecentStickers" { return [stickers: []] }
+        "getInstalledStickerSets" { return [sets: []] }
+        "parseMarkdown" { return w.text }
+        "sendMessage" {
+            let c = w.input_message_content; let k = c["@type"].after("inputMessage"); let body = k == "Text" ? dText(c.text.text, c.text.entities ?? []) : k == "Poll" ? ["@type": "messagePoll", poll: [question: c.question, options: c.options.map({ [text: it.text, voter_count: 0, vote_percentage: 0, is_chosen: false] }), total_voter_count: 0, is_anonymous: c.is_anonymous, allows_multiple_answers: c.allows_multiple_answers, is_closed: false, type: ["@type": "pollTypeRegular"]]] : k == "Location" ? ["@type": "messageLocation", location: c.location] : dText("[" + k + "]")
+            let m = dMsg(w.chat_id, 1001, 0, body, [sending_state: ["@type": "messageSendingStatePending"], reply_to: w.reply_to?.message_id != none ? ["@type": "messageReplyToMessage", chat_id: w.chat_id, message_id: w.reply_to.message_id, quote: none, content: none] : none]); let r = rooms[str(w.chat_id)]
+            let top = 1000 + dn / 1048576; news(["@type": "updateNewMessage", message: m]); news(["@type": "updateChatLastMessage", chat_id: w.chat_id, last_message: m, positions: [[list: ["@type": "chatListMain"], order: str(top), is_pinned: r.spots.main?.pin == true]]])
+            spawn { sleep(0.5); let old = m.id; let s = m.copy(); s.id = old + 1; s.sending_state = none; let i = world[str(w.chat_id)].index(m); if i != none { world[str(w.chat_id)][i] = s }; r.last_message = s; news(["@type": "updateMessageSendSucceeded", old_message_id: old, message: s])
+                if w.chat_id == 1002 { sleep(0.8); news(["@type": "updateChatAction", chat_id: 1002, sender_id: [user_id: 1002], action: ["@type": "chatActionTyping"]]); sleep(1.6); let a = dMsg(1002, 1002, 0, dText("👌 I like that")); news(["@type": "updateNewMessage", message: a]); news(["@type": "updateChatLastMessage", chat_id: 1002, last_message: a, positions: []]) } }
+            return m
+        }
+        "addMessageReaction", "removeMessageReaction" { let m = l.find({ it.id == w.message_id }); let e = w.reaction_type; let r = m.interaction_info?.reactions?.reactions ?? []; let i = r.findIndex({ it.type.emoji == e.emoji }); let add = what == "addMessageReaction"; if i == none and add { r.add([type: e, total_count: 1, is_chosen: true, recent_sender_ids: []]) } else if i != none { r[i].total_count += add ? 1 : -1; r[i].is_chosen = add; if r[i].total_count == 0 { r.removeAt(i) } }; m.interaction_info = [view_count: 0, forward_count: 0, reactions: [reactions: r]]; news(["@type": "updateMessageInteractionInfo", chat_id: w.chat_id, message_id: w.message_id, interaction_info: m.interaction_info]) }
+        "viewMessages" { news(["@type": "updateChatReadInbox", chat_id: w.chat_id, unread_count: 0, last_read_inbox_message_id: dn]) }
+        "editMessageText" { let m = l.find({ it.id == w.message_id }); m.content = dText(w.input_message_content.text.text); news(["@type": "updateMessageContent", chat_id: w.chat_id, message_id: w.message_id, new_content: m.content]); news(["@type": "updateMessageEdited", chat_id: w.chat_id, message_id: w.message_id, edit_date: 1]) }
+        "deleteMessages" { let n = w.message_ids; world[str(w.chat_id)] = l.filter({ not (it.id in n) }); news(["@type": "updateDeleteMessages", chat_id: w.chat_id, message_ids: n, is_permanent: true]) }
+        "pinChatMessage", "unpinChatMessage" { l.find({ it.id == w.message_id }).is_pinned = what == "pinChatMessage"; news(["@type": "updateMessageIsPinned", chat_id: w.chat_id, message_id: w.message_id, is_pinned: what == "pinChatMessage"]) }
+        "setChatNotificationSettings" { news(["@type": "updateChatNotificationSettings", chat_id: w.chat_id, notification_settings: w.notification_settings]) }
+        "setPollAnswer" { let m = l.find({ it.id == w.message_id }); let p = m.content.poll; for i, o in p.options { let on = i in w.option_ids; if on != o.is_chosen { o.voter_count += on ? 1 : -1; o.is_chosen = on } }; let n = p.options.map({ it.voter_count }).sum(); p.total_voter_count = n; for o in p.options { o.vote_percentage = n > 0 ? round(o.voter_count / n * 100) : 0 }; news(["@type": "updateMessageContent", chat_id: w.chat_id, message_id: w.message_id, new_content: m.content]) }
+        "getPollVoters" { return [voters: [1002, 1003].map({ [voter_id: [user_id: it]] })] }
+        "getMessageLink" { return [link: "https://t.me/c/demo/1"] }
+        "getMarkdownText" { return w.text }
+        "getLinkPreview" { return dErr("No preview") }
+        "getInternalLinkType" { return ["@type": "internalLinkTypeUnknownDeepLink"] }
+        "searchUserByPhoneNumber", "searchPublicChat", "checkChatInviteLink" { return dErr("USERNAME_NOT_OCCUPIED") }
+        "logOut" { news(["@type": "updateAuthorizationState", authorization_state: ["@type": "authorizationStateLoggingOut"]]) }
+        else { }
+    }
+    return ["@type": "ok"]
+}

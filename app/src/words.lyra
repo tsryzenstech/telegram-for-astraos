@@ -1,0 +1,70 @@
+// Words for things: what a message is, when it was, and who somebody is.
+let INKS = [#e5484d, #e54666, #d6409f, #ab4aba, #8e4ec6, #6e56cf, #3e63dd, #0090ff, #12a594, #30a46c, #f76b15, #ad7f58]
+let SIGNS = [photo: "image", film: "video-camera", voice: "microphone", sound: "music-note", file: "file", sticker: "sticker", person: "user", place: "map-pin", poll: "chart-bar", event: "calendar-blank", invite: "users-three", call: "phone", other: "question", waits: "clock", gone: "prohibit"]
+let NAMES_ = [photo: "Photo", film: "Video", voice: "Voice message", sound: "Audio", file: "Document", sticker: "Sticker", person: "Contact", place: "Location", poll: "Poll", event: "Event", invite: "Group invitation", call: "Call", other: "This can be seen only in Telegram’s own app", waits: "This could be seen only for a while", gone: "This message was deleted"]
+
+/// How long something lasts, in words.
+func span(n) {
+    let l = [[31536000, "a year", "{} years"], [604800, "a week", "{} weeks"], [86400, "a day", "{} days"], [3600, "an hour", "{} hours"], [60, "a minute", "{} minutes"]]
+    for x in l { if n >= x[0] and n % x[0] == 0 { let k = n / x[0]; return k == 1 ? t(x[1]) : t(x[2], k) } }
+    return t("{} seconds", n)
+}
+/// A line in the middle: “{} added {}”.
+func say(n) {
+    if n == none { return "" }
+    var s = t(n.text)
+    for a in n.args ?? [] { let w = a.starts("secs:") ? span(a.after("secs:").number() ?? 0) : a == "You" ? t("You") : a; if s.has("{}") { s = s.before("{}") + w + s.after("{}") } }
+    return s
+}
+/// What a message is in one line: symbol and text.
+func gist(l) {
+    if l == none { return [symbol: "", text: ""] }
+    if l.kind == "note" { return [symbol: "", text: say(l.note)] }
+    let w = (l.text ?? "").replace("\n", " ").trim(); let k = l.gone == true ? "gone" : l.kind
+    if k == "text" { return [symbol: "", text: w] }
+    var s = w
+    if k in ["voice", "gone"] or w == "" { s = t(NAMES_[k] ?? NAMES_.other) }
+    if k == "voice" and (l.secs ?? 0) > 0 { s = clockText(l.secs) }
+    if k == "gone" and l.me == true { s = t("You deleted this message") }
+    return [symbol: SIGNS[k] ?? "", text: s]
+}
+func same(a, b) { let x = date(a); let y = date(b); return x.day == y.day and x.month == y.month and x.year == y.year }
+func dayText(s) { let n = now(); if same(s, n) { return t("Today") }; if same(s, n - 86400) { return t("Yesterday") }; if n - s < 6 * 86400 and s < n { return dayName(date(s).weekday).cap() }; return when(s, as: date(s).year == date(n).year ? "d MMMM" : "d MMMM yyyy") }
+func shortTime(s) { if s == none or s < 1 { return "" }; let n = now(); if same(s, n) { return when(s, as: "time") }; if same(s, n - 86400) { return t("Yesterday") }; if n - s < 6 * 86400 { return when(s, as: "E").cap() }; let d = date(s); return d.day.pad(2) + "/" + d.month.pad(2) + "/" + str(d.year).slice(2) }
+func fullTime(s) { return dayText(s) + ", " + when(s, as: "time") }
+/// When somebody was here last.
+func lastSeen(id) {
+    let s = seen_[id]
+    if s == none { return "" }
+    if s.online == true { return t("online") }
+    if s.words != none { return t(s.words) }
+    return s.last == none ? "" : same(s.last, now()) ? t("last seen today at {}", when(s.last, as: "time")) : same(s.last, now() - 86400) ? t("last seen yesterday at {}", when(s.last, as: "time")) : t("last seen {}", dayText(s.last))
+}
+func doing(c) { let w = c.typingWhat == "voice" ? "recording a voice message…" : c.typingWhat == "file" ? "sending a file…" : c.typingWhat == "sticker" ? "choosing a sticker…" : "typing…"; return c.kind == "group" ? c.typing + " " + t(w) : t(w) }
+func plain_(s) { return s ?? "" }
+func initials(s) { let l = plain_(s).replace("+", "").words().filter({ not it.first.number() == none or it.first.lower() != it.first.upper() }); return l.empty ? "" : l[0].first.upper() + (l.count > 1 ? l[l.count - 1].first.upper() : "") }
+
+/// The round picture of a person, a group or a channel.
+component face(id, pic, name, tint, w, kind = "person") {
+    let p = faces[id] ?? pic ?? ""; let own = id != "" and id == me() and kind == "person"
+    if own { stack { symbol("bookmark-simple.fill", w * 0.46).color(#ffffff) }.size(w, w).round(w / 2).background(gradient(#6bb7f5, #2a8fe0)) }
+    else if p != "" { photo(p).size(w, w).round(w / 2) }
+    else {
+        let k = INKS[tint ?? 0]; let s = kind in ["person", "me", "member"] ? initials(name) : ""
+        stack { if s != "" { text(s, w * 0.37).weight(600).color(#ffffff) } else { symbol(kind == "group" ? "users.fill" : kind == "channel" ? "megaphone-simple.fill" : kind == "list" ? "list-bullets" : "user.fill", w * 0.46).color(#ffffff) } }.size(w, w).round(w / 2).background(gradient(k.fade(0.78), k))
+    }
+}
+/// How far a message of mine has come.
+component ticks(st, c, z = 14) {
+    if st == -1 { symbol("warning-circle.fill", z).color(.red).tip("Not sent") }
+    else if st == 0 { symbol("clock", z - 2).color(c.fade(0.7)).tip("Waiting") }
+    else if st == 1 { symbol("check.bold", z - 1).color(c.fade(0.6)).tip("Sent") }
+    else if st == 2 { symbol("check.bold", z - 1).color(c.fade(0.6)).tip("Sent") }
+    else { symbol("checks.bold", z).color(c).tip(st == 4 ? "Played" : "Read") }
+}
+component pill(s) { row { text(s, 11.5).weight(550).color(.text2) }.padding(11, 4).round(8).background(.field) }
+component count_(n, c = .accent, on = .onAccent) { row(spread: .center) { text(kind(n) == "number" and n > 999 ? "999+" : n, 11).weight(600).digits().color(on) }.minWidth(19).height(19).padding(5.5, 0).round(10).background(c) }
+/// A large number in a few letters: 12.4K
+func few(n) { if n < 1000 { return str(n) }; let k = n < 1000000 ? n / 1000 : n / 1000000; let s = k < 100 ? str(floor(k * 10) / 10) : str(floor(k)); return s + (n < 1000000 ? "K" : "M") }
+/// How long something was: 40 s, 21 min, 1 h 5 min
+func lasting(s) { if s < 60 { return s + " s" }; let m = round(s / 60); return m < 60 ? m + " min" : floor(m / 60) + " h" + (m % 60 > 0 ? " " + m % 60 + " min" : "") }

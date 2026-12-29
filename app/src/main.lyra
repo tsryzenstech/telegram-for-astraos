@@ -1,0 +1,77 @@
+app "Telegram (for astraOS)"
+// A client for Telegram that is at home on astraOS. It is not made by Telegram.
+
+/// How we stand with Telegram. On the way in: key, phone, qr, code, password, mail, mailcode, new; then
+/// connecting, syncing, online, late; or out, broken.
+state net = [state: "connecting"]
+state code = none               // what the phone has to see
+state tab = "chats"             // chats, people, me
+state chats = []
+state counts = [archived: 0, archivedUnread: 0, unread: 0]
+state filter = "all"
+state room_ = 60                // how many chats are asked for
+state find = ""
+state found = none              // what the search has: chats, people, messages
+state at = ""                   // the chat that is open
+state talk = none               // and what is in it
+state panel = none              // about the chat, at the right
+state form = none               // a question above everything
+state show_ = none              // a picture or a film, large
+state remark = none             // a line at the bottom that goes away by itself
+state seen_ = [:]               // who is online, or was when
+state faces = [:]               // pictures that came later
+state people_ = none            // the contacts, when one looks at them
+save set_ = [stay: true, tell: true, words: true, sound: true, size: 14, back: "plain", media: true]
+var stale = false
+var listAt = 0
+
+on start { if set_.stay { app.stay() }; begin_() }
+on reopen { open("main") }
+on open(l) { for f in l { if f.starts("tg:") or ours(f) { if inside() { address(f) } else { later_ = f } } else if f == "new" { fresh_() } else if files.exists(f) { form = [kind: "forward", files: [f], list: [], picks: [], find: "", all: [], text: ""]; spawn { loadTo() } } } }
+var later_ = none
+on quit { leaving = true; if voice_.engine != none { voice_.close() }; if film.engine != none { film.close() }; if engine != none { engine.end() } }
+
+every 0.25 {
+    let on = win.active == true
+    if on != front { front = on; front_() }
+    if stale and now() - listAt > 0.2 { stale = false; listAt = now(); loadChats() }
+    if remark != none and now() - remark.at > (remark.act != none ? 7 : 4) { remark = none }
+    if rec != none and not rec.held { let v = sound.level(rec.file); levels.add(v); all_.add(v); if levels.count > 60 { levels.shift() }; rec.secs = rec.had + now() - rec.at }
+    if lit != "" and now() - litAt > 1.6 { lit = "" }
+    if later_ != none and inside() { let u = later_; later_ = none; address(u) }
+    tidyActs(); tickWords()
+}
+
+/// What is before the eyes, so that messages count as read and others see one online.
+state front = false
+func front_() { if inside() { let on = front; let id = talk != none and tab == "chats" ? talk.id : ""; spawn { try td("setOption", [name: "online", value: ["@type": "optionValueBoolean", value: on]]); if on and id != "" and below { readNow(id) } } } }
+
+func inside() { return net.me != none and net.state in ["online", "connecting", "syncing", "late"] }
+func me() { return net.me ?? "" }
+
+func badge_() { let n = counts.unread ?? 0; board.badge(n > 0 ? n : "") }
+func loadChats() {
+    if not inside() { return }
+    chats = chatsOf(filter, room_)
+    var a = 0; var b = 0; for k, c in rooms { if c.spots.archive != none { a += 1; if c.unread_count > 0 { b += 1 } } }
+    counts.archived = a; counts.archivedUnread = b
+    if talk != none { let c = rooms[talk.id]; if c != none { talk.row = rowOf(c) } }
+    badge_()
+}
+func go_(t_) { if form?.kind == "new" { form = none }; if tab == t_ { return }; tab = t_; find = ""; found = none; if t_ == "people" { spawn { loadPeople() } }; if t_ == "me" { spawn { loadMe() } }; front_() }
+func loadPeople() { try { people_ = ask("people") } catch e { oops(e); people_ = people_ ?? [] } }
+
+/// A message came.
+func came(m) {
+    let c = rooms[str(m.chat_id)]; let k = talk; let here = k != none and k.id == str(m.chat_id)
+    if c != none and m.sender_id.user_id != none { c.acts.remove(str(m.sender_id.user_id)); c.row = none }
+    if here { take(msgOf(m)); if front and below and tab == "chats" and not m.is_outgoing { spawn { readNow(k.id) } } }
+    if m.is_outgoing or c == none or m.date < now() - 90 or muteLeft(c) > 0 or not set_.tell or here and front and tab == "chats" { return }
+    if c.spots.count == 0 { return }
+    let r = rowOf(c); let o = msgOf(m, true); let id = r.id; let g = gist(o)
+    let s = set_.words ? (r.kind == "group" ? o.who.before(" ") + ": " : "") + g.text : t("New message")
+    notify(r.name, s, symbol: "paper-plane-tilt.fill", image: faces[id] ?? r.pic, quiet: not set_.sound, buttons: ["Mark as read": { order("read", [chat: id]) }]) { open("main"); go_("chats"); go(id) }
+}
+/// One of ours has arrived over there and got its real number.
+func swap_(old, m) { let c = rooms[str(m.chat_id)]; if c != none { c.row = none; stale = true }; let k = talk; if k == none or k.id != str(m.chat_id) { return }; let i = k.msgs.findIndex({ it.n == old }); let o = msgOf(m); if i != none { k.msgs[i] = o } else if not k.msgs.some({ it.n == m.id }) { take(o) } }
+func readUpTo(id, n) { if talk != none and talk.id == id { for m in talk.msgs { if m.me and m.status in [1, 2] and m.n <= n { m.status = 3 } } } }
