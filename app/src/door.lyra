@@ -55,7 +55,7 @@ component pairing() { let s = net.state
 let WHAT = [
     ["Not affiliated", "This is not an official app. Telegram FZ-LLC neither made, approves nor supports it. “Telegram” and its logo are trademarks of Telegram FZ-LLC and only say which service the app connects to."],
     ["Made with TDLib", "The library that Telegram makes for apps like this one, by Aliaksei Levin and Arseny Smirnov (Boost Software License 1.0). It does all the speaking with Telegram."],
-    ["Made from WhatsAstra", "The windows began as those of WhatsAstra, the client of the astraOS project for WhatsApp."],
+    ["Made from WhatsApp (for astraOS)", "The windows began as those of WhatsApp (for astraOS)."],
     ["What is kept where", "Your chats are at Telegram and in a locked database on this computer. Nothing goes to anybody else."],
     ["What it cannot do", "Calls, secret chats and stories are only in Telegram’s own apps."],
     ["Free software", "GNU GPL 3 or later. The icon belongs to Telegram."]]

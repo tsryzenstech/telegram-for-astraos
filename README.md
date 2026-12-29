@@ -17,7 +17,7 @@ the system itself, with **Bubble Motion**, its springs.
   speaking with Telegram, its encryption and what is kept on this computer.
 - `engine/main.cpp`, a hundred lines around TDLib that carry its JSON over a pipe.
 - `app/`, the app itself, in Lyra. Its windows began as those of
-  [WhatsAstra](https://github.com/tnuproject/whatsastra), the client of the astraOS project for WhatsApp
+  [WhatsApp (for astraOS)](https://github.com/tnuproject/whatsapp-for-astraos)
   (GPL-3.0).
 
 ## What it does
