@@ -41,9 +41,12 @@ func td(what, with = [:]) {
     let q = with.copy(); q["@type"] = what; q["@extra"] = k
     engine.write(json(q, line: true) + "\n")
     let r = g.wait()
-    if r["@type"] == "error" { throw said_(r) }
+    if r["@type"] == "error" { if ownKey != none and (r.message ?? "").has("API_ID_") { newKey_(said_(r)) }; throw said_(r) }
     return r
 }
+/// The key that was written here is not one: back to where it is asked for, with a fresh engine.
+var badKey = ""
+func newKey_(s) { ownKey = none; badKey = s; if engine != none { engine.end() } }
 /// The faults that one meets, in words.
 let FAULTS = [PHONE_NUMBER_INVALID: "This is not a number that Telegram knows. Write it with the code of the country.", PHONE_NUMBER_BANNED: "Telegram has closed the account with this number", PHONE_NUMBER_FLOOD: "Too many tries with this number. Try again tomorrow.", PHONE_CODE_INVALID: "This is not the right code", PHONE_CODE_EMPTY: "This is not the right code", PHONE_CODE_EXPIRED: "This code is too old. Ask for a new one.", PASSWORD_HASH_INVALID: "This is not the right password", API_ID_INVALID: "Telegram does not know this API key", INVITE_HASH_EXPIRED: "This invitation is no longer valid", INVITE_HASH_INVALID: "This invitation is no longer valid", INVITE_REQUEST_SENT: "The admins have to let you in", USER_ALREADY_PARTICIPANT: "You are already in it", USERNAME_NOT_OCCUPIED: "Nobody has this name", USERNAME_INVALID: "Nobody has this name", CHAT_WRITE_FORBIDDEN: "You may not write here", USER_IS_BLOCKED: "This person has blocked you", PEER_FLOOD: "Telegram does not let you write to people who do not know you for now", USER_PRIVACY_RESTRICTED: "This person does not let others do that", CHAT_ADMIN_REQUIRED: "Only admins may do this", MESSAGE_NOT_MODIFIED: "Nothing has changed", FRESH_RESET_AUTHORISATION_FORBIDDEN: "This session is too new. Telegram lets it end others after a day."]
 func said_(r) {

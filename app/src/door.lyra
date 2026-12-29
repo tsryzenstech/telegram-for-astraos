@@ -66,4 +66,4 @@ component infoBody() { column(gap: 14, align: .fill) {
     row(gap: 9) { symbol("file-text", 16).color(.text2); text("Licences of everything in this app", 13) }.padding(10, 7).round(8).hover().press(0.97).onTap { let p = try app.program("LICENCES.txt"); if p != none { app.open(p) } }
     for l in [["Source of this app", "https://github.com/tsryzenstech/telegram-for-astraos"], ["TDLib", "https://github.com/tdlib/td"], ["Telegram", "https://telegram.org"]] { row(gap: 9) { symbol("arrow-square-out", 16).color(.text2); text(l[0], 13) }.padding(10, 7).round(8).hover().press(0.97).onTap { app.open(l[1]) } }
 } }
-window info "App Info", width: 480, height: 620, minWidth: 380 { scroll { infoBody().padding(22) }.fill() }
+window info "App Info", width: 480, height: 620, minWidth: 380 { scroll { infoBody().padding(22).padding(top: 24) }.fill() }

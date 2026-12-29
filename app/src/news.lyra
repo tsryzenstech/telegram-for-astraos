@@ -102,7 +102,7 @@ func door(s) {
     let k = s["@type"].after("authorizationState"); let was = net.state
     match k {
         "WaitTdlibParameters" { spawn { unlock() } }
-        "WaitPhoneNumber" { code = none; net = [state: "phone", wrong: ""]; if not byNumber { spawn { try { td("requestQrCodeAuthentication", [other_user_ids: []]) } catch e { byNumber = true; oops(e) } } } }
+        "WaitPhoneNumber" { code = none; net = [state: "phone", wrong: ""]; if not byNumber { spawn { try { td("requestQrCodeAuthentication", [other_user_ids: []]) } catch e { if badKey == "" { byNumber = true; oops(e) } } } } }
         "WaitOtherDeviceConfirmation" { code = [text: s.link]; if was != "qr" { net = [state: "qr", wrong: ""] } }
         "WaitCode" { let i = s.code_info; net = [state: "code", wrong: "", phone: i.phone_number, how: i.type["@type"].after("authenticationCodeType"), length: i.type.length ?? 5, next: i.next_type != none, at: now(), wait: i.timeout ?? 0] }
         "WaitPassword" { net = [state: "password", wrong: "", hint: s.password_hint] }
@@ -117,7 +117,7 @@ func door(s) {
 }
 /// The key of the app, and where what is kept is kept: in a database that only this computer can open.
 func unlock() {
-    let k = apiKey(); if k == none { net = [state: "key", wrong: ""]; return }
+    let k = apiKey(); if k == none { net = [state: "key", wrong: badKey]; badKey = ""; return }
     if net.state == "key" { net = [state: "connecting"] }
     var lock = try secret.get("lock") ?? ""; if lock == "" { lock = (uuid() + uuid()).base64(); try secret.set("lock", lock) }
     try { td("setTdlibParameters", [use_test_dc: false, database_directory: files.path("app:data/words"), files_directory: files.path("app:data/files"), database_encryption_key: lock, use_file_database: true, use_chat_info_database: true, use_message_database: true, use_secret_chats: false, api_id: k.id, api_hash: k.hash, system_language_code: app.lang, device_model: "astraOS", system_version: str(app.system ?? "27"), application_version: app.version]) }
