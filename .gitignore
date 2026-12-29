@@ -1,0 +1,8 @@
+.DS_Store
+build/
+engine/td/
+app/bin/
+app/api.json
+api.json
+*.apkg
+*.key

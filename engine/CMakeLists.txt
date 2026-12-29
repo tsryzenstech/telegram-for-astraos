@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(telegram_engine CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(TD_ENABLE_LTO OFF)
+add_subdirectory(td EXCLUDE_FROM_ALL)
+add_executable(telegram-engine main.cpp)
+target_link_libraries(telegram-engine PRIVATE Td::TdJsonStatic)
+target_link_options(telegram-engine PRIVATE -static-libstdc++ -static-libgcc -Wl,--gc-sections)
