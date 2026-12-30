@@ -4,7 +4,9 @@ func try_(run) { in_.busy = true; net.wrong = ""; try { run() } catch e { net.wr
 func number1() { let s = in_.a.replace(" ", ""); if s.count < 6 { return }; try_({ td("setAuthenticationPhoneNumber", [phone_number: s, settings: none]) }) }
 func code1() { let s = in_.b.replace(" ", ""); if s == "" { return }; try_({ td("checkAuthenticationCode", [code: s]); in_.b = "" }) }
 func password1() { let s = in_.b; if s == "" { return }; try_({ td("checkAuthenticationPassword", [password: s]) }); in_.b = "" }
-func byQr() { byNumber = false; try_({ td("requestQrCodeAuthentication", [other_user_ids: []]) }) }
+func byQr() { byNumber = false; if code != none { net = [state: "qr", wrong: ""]; return }; try_({ td("requestQrCodeAuthentication", [other_user_ids: []]) }) }
+/// The two ways in, both to be seen all the time.
+component ways_(n) { row(gap: 4) { for i, w in [["qr-code", "QR code"], ["phone", "Number"]] { let on = i == n; let k = i; row(gap: 7) { symbol(w[0], 15).color(on ? #ffffff : .text2); text(w[1], 13).weight(600).color(on ? #ffffff : .text2) }.center().padding(12, 8).fillWidth().round(9).background(on ? #2a9fe0 : .clear).press(0.96).onTap { if k != n { if k == 0 { byQr() } else { byNumber = true; net = [state: "phone", wrong: ""] } } } } }.padding(4).round(13).background(.field) }
 func key1() { let n = in_.a.trim().number(); if n == none or in_.b.trim().count < 20 { net.wrong = t("The first is a number, the second has 32 letters and digits"); return }; ownKey = [id: n, hash: in_.b.trim()]; in_ = [a: "", b: "", busy: false]; unlock() }
 
 let HOW = [TelegramMessage: "The code has come to your Telegram, on another device of yours.", Sms: "The code is on its way in a text message.", SmsWord: "The code is a word in a text message.", SmsPhrase: "The code is a phrase in a text message.", Call: "You will be called, and hear the code.", FlashCall: "You will be called for a moment.", MissedCall: "You will be called for a moment. The code is the last digits of the number that calls.", Fragment: "The code is on fragment.com.", FirebaseAndroid: "The code is on its way in a text message.", FirebaseIos: "The code is on its way in a text message."]
@@ -27,11 +29,11 @@ component pairing() { let s = net.state
                     head2("The key of the app", t("Telegram asks every app for a key of its own, and this copy has none. Make one with your account on my.telegram.org, under API development tools. It stays on this computer."))
                     field($in_.a, hint: "api_id").focus().id("k1"); field($in_.b, hint: "api_hash", onEnter: { key1() }).id("k2"); go2({ key1() }); button("Open my.telegram.org", style: .plain) { board.ask("url", "https://my.telegram.org/apps") }
                 } else if s == "phone" {
-                    head2("Your number", t("Write it with the code of the country. Telegram sends you a code."))
-                    field($in_.a, hint: "+39 …", onEnter: { number1() }).focus().id("n"); go2({ number1() }); button("Use the code for the phone instead", style: .plain) { byQr() }
+                    ways_(1); head2("Your number", t("Write it with the code of the country. Telegram sends you a code."))
+                    field($in_.a, hint: "+39 …", onEnter: { number1() }).focus().id("n"); go2({ number1() })
                 } else if s == "code" {
                     head2("The code", t(HOW[net.how] ?? "Write the code that you got.") + " " + net.phone)
-                    field($in_.b, hint: "12345", center: true, onEnter: { code1() }) { v in if v.trim().count == net.length and not in_.busy { spawn { code1() } } }.focus().id("c"); go2({ code1() })
+                    field($in_.b, hint: "12345", center: true, onEnter: { code1() }, onChange: { v in in_.b = v; if v.trim().count == net.length and not in_.busy { spawn { code1() } } }).focus().id("c"); go2({ code1() })
                     if net.next { button("Send it another way", style: .plain) { try_({ td("resendAuthenticationCode", [reason: none]) }) } }; button("Another number", style: .plain) { net = [state: "phone", wrong: ""] }
                 } else if s == "password" {
                     head2("Your password", t("This account has a second lock: the password that you have chosen in Telegram.") + (net.hint != "" ? " " + t("Your hint: {}", net.hint) : ""))
@@ -43,8 +45,8 @@ component pairing() { let s = net.state
                 } else if s == "new" {
                     head2("Your name", t("This number has no account yet. With a name it gets one, under the terms of Telegram.")); field($in_.a, hint: "First name").focus().id("f"); field($in_.b, hint: "Last name").id("l"); go2({ if in_.a.trim() != "" { try_({ td("registerUser", [first_name: in_.a.trim(), last_name: in_.b.trim(), disable_notification: false]); in_.a = ""; in_.b = "" }) } }, "Create the account")
                 } else {
+                    if s == "qr" { ways_(0) }
                     stack { if code != none { qr(code.text, 290).id(code.text).enter(.pop) } else { ring(none, 34) } }.size(320, 320).round(18).background(#ffffff).shadow(34, 14, #00000030)
-                    button("Use the number instead", style: .plain) { byNumber = true; net = [state: "phone", wrong: ""] }
                 }
             }.width(320)
         } }

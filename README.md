@@ -30,8 +30,9 @@ Telegram's own apps.
 
 ## The API key
 
-Telegram asks every app for a key of its own, made with the account of whoever publishes the app at
-<https://my.telegram.org/apps>. It is not in this repository. Put it in `app/api.json` before packing:
+Telegram asks every app for a key of its own, made once by whoever publishes the app at
+<https://my.telegram.org/apps>; it serves everybody who installs that package, and they just sign in with the
+code or their number. It is not in this repository. Put it in `app/api.json` before packing:
 
     {"id": 12345, "hash": "0123456789abcdef0123456789abcdef"}
 

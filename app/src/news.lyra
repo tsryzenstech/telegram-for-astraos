@@ -103,7 +103,7 @@ func door(s) {
     match k {
         "WaitTdlibParameters" { spawn { unlock() } }
         "WaitPhoneNumber" { code = none; net = [state: "phone", wrong: ""]; if not byNumber { spawn { try { td("requestQrCodeAuthentication", [other_user_ids: []]) } catch e { if badKey == "" { byNumber = true; oops(e) } } } } }
-        "WaitOtherDeviceConfirmation" { code = [text: s.link]; if was != "qr" { net = [state: "qr", wrong: ""] } }
+        "WaitOtherDeviceConfirmation" { code = [text: s.link]; if was != "qr" and not (byNumber and was == "phone") { net = [state: "qr", wrong: ""] } }   // (the code is renewed again and again: whoever writes a number stays there)
         "WaitCode" { let i = s.code_info; net = [state: "code", wrong: "", phone: i.phone_number, how: i.type["@type"].after("authenticationCodeType"), length: i.type.length ?? 5, next: i.next_type != none, at: now(), wait: i.timeout ?? 0] }
         "WaitPassword" { net = [state: "password", wrong: "", hint: s.password_hint] }
         "WaitEmailAddress" { net = [state: "mail", wrong: ""] }
@@ -125,7 +125,7 @@ func unlock() {
 }
 /// It came with the package, or was written at the first start.
 save ownKey = none
-func apiKey() { if demo { return [id: 1, hash: ""] }; if ownKey != none { return ownKey }; let p = try app.program("api.json"); return p == none ? none : try files.read(p).json() }
+func apiKey() { if demo { return [id: 1, hash: ""] }; let p = try app.program("api.json"); let k = p == none ? none : try files.read(p).json(); return k?.id != none ? k : ownKey }
 func enter_() {
     try {
         let u = td("getMe"); self_ = str(u.id); users[self_] = u
