@@ -38,6 +38,15 @@ code or their number. It is not in this repository. Put it in `app/api.json` bef
 
 A package without it asks for the two values at the first start.
 
+## On phones
+
+On a phone with astraOS it shows the web client that Telegram itself makes (web.telegram.org/a), dressed for a phone: a bar of its own below, back by the edge, downloads and
+sharing with those of the system, and sign-in and history apart from the browser. The common half of such apps is
+[mobile/clients/site](https://github.com/tnuproject/astraos/tree/mobile/mobile/clients/site) of astraOS; what is special to
+this one is `app/phone/src/site.lyra`. One
+signs in with the phone number and the code from Telegram, or with the QR code. The API key of the computer version is not
+part of the package for phones.
+
 ## Building
 
 GitHub Actions build the engine for x86_64 and 64-bit ARM (`.github/workflows/engine.yml`). With what they
