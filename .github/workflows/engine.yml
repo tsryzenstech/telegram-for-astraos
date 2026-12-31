@@ -40,3 +40,37 @@ jobs:
         with:
           name: engine-${{ matrix.arch }}
           path: out/
+  # the same for phones with astraOS: with the NDK of Android and an OpenSSL of its own
+  phone:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, arch: aarch64, ssl: android-arm64 }
+          - { abi: x86_64, arch: x86_64, ssl: android-x86_64 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash engine/fetch.sh
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends build-essential cmake ninja-build gperf libssl-dev zlib1g-dev > /dev/null
+      - name: OpenSSL
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"; echo "NDK=$NDK" >> $GITHUB_ENV; cat "$NDK/source.properties"
+          git clone -q --depth 1 -b openssl-3.5.10 https://github.com/openssl/openssl.git ssl; cd ssl
+          export ANDROID_NDK_ROOT="$NDK" PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          ./Configure ${{ matrix.ssl }} -D__ANDROID_API__=29 no-shared no-tests no-apps no-docs no-legacy no-engine --prefix="$PWD/../sslout" --libdir=lib > /dev/null; make -j 4 build_libs > /dev/null 2> err.txt || { tail -30 err.txt; exit 1; }; make install_dev > /dev/null
+      - name: Build
+        run: |
+          cmake -S engine -B native -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build native --target prepare_cross_compiling -j 4
+          cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
+            -DOPENSSL_FOUND=1 -DOPENSSL_INCLUDE_DIR="$PWD/sslout/include" -DOPENSSL_CRYPTO_LIBRARY="$PWD/sslout/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$PWD/sslout/lib/libssl.a" -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections"
+          cmake --build build --target telegram-engine -j 4
+      - name: What it needs
+        run: |
+          B="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"; mkdir -p out/licences; "$B/llvm-strip" build/telegram-engine -o out/telegram-engine; ls -l out; "$B/llvm-readelf" -hld out/telegram-engine | grep -E "Type:|NEEDED|LOAD"
+          cp engine/td/LICENSE_1_0.txt out/licences/TDLib-LICENSE_1_0.txt; cp ssl/LICENSE.txt out/licences/OpenSSL-LICENSE.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phone-${{ matrix.arch }}
+          path: out/
