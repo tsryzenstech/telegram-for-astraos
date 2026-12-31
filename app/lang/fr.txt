@@ -1,3 +1,4 @@
+Close chat = Fermer la discussion
 online = en ligne
 New message = Nouveau message
 Media, links and files = Médias, liens et fichiers

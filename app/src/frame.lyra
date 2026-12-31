@@ -70,6 +70,7 @@ component meSide() { row(gap: 2) { gap(82); text("Settings", 15).weight(600).fil
 
 component head_() { let c = talk.row; let s = under(c)
     row(gap: 10) {
+        iconButton("caret-left", tip: "Close chat") { shut() }.offset(-6, 0)
         row(gap: 11) { face(c.id, c.pic, c.name, c.tint, 34, c.kind); column(gap: 0) { row(gap: 5) { text(c.name, 14.5).weight(600).lines(1); if c.real { symbol("seal-check.fill", 15).color(.accent) }; if c.fake { text(t("SCAM"), 9.5).weight(700).color(.red) }; if c.muted { symbol("bell-slash", 13).color(.text3) }; if c.timer > 0 { symbol("timer", 14).color(.text3).tip(t("New messages vanish after {}", span(c.timer))) } }; if s != "" { text(s, 11.5).lines(1).color(c.typing != none or seen_[c.id]?.online == true and c.kind == "person" ? .accent : .text2) } } }.fillWidth().press(0.99).onTap { if panel != none { panel = none } else { spawn { about_(talk.id) } } }
         iconButton("magnifying-glass", tip: "Search in this chat", on: seek != none) { seek = seek == none ? [text: "", hits: [], i: 0] : none }
         iconButton("sidebar-simple", tip: "Info", on: panel != none) { if panel != none { panel = none } else { spawn { about_(talk.id) } } }
@@ -121,6 +122,7 @@ menu "Chat" {
     line()
     command("Mark as unread", symbol: "circle", keys: "cmd+shift+u", disabled: c == none) { order("unread", [chat: c.id]) }
     command(c?.muted == true ? "Unmute" : "Mute…", symbol: "bell-slash", keys: "cmd+shift+m", disabled: c == none) { if c.muted { order("mute", [chat: c.id, till: 0]) } else { form = [kind: "mute", chat: c.id] } }
+    command("Close chat", symbol: "caret-left", keys: "cmd+shift+w", disabled: c == none) { shut() }
     command(c?.archived == true ? "Unarchive" : "Archive", symbol: "archive", keys: "cmd+e", disabled: c == none) { order("archive", [chat: c.id, on: not c.archived]); shut() }
     line()
     command("App Info", symbol: "info") { open("info") }
