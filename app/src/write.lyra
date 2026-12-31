@@ -66,7 +66,7 @@ component writeBar() { let k = talk; let g = k.group; let row_ = k.row
         else { row(gap: 8, align: .end) {
             stack { symbol("plus", 19).color(.text2) }.size(36, 36).round(18).hover().press(0.9).tip("Add").menu { command("Photos and videos…", symbol: "image") { addPics() }; command("Document…", symbol: "file") { addFiles() }; command("Contact…", symbol: "user") { form = [kind: "cards", find: "", picks: [], list: none]; spawn { let f = form; f.list = try ask("people") ?? [] } }; command("Location…", symbol: "map-pin") { form = [kind: "place", name: "", text: "", lat: none, lon: none, link: "", hits: none, busy: false] }; command("Poll…", symbol: "chart-bar") { form = [kind: "poll", name: "", options: [[v: ""], [v: ""]], many: false, open: true] } }
             row(gap: 4, align: .end) {
-                let field_ = composer($words, hint: "Message", lines: 8, size: set_.size, onChange: { v in changed(v) }, onEnter: { if callOut != none and not callable().empty { call_(callable()[callAt]) } else { send_() } }).id("words").focus().padding(0, 8)
+                let field_ = composer($words, hint: "Message", lines: 8, size: set_.size, onChange: { v in changed(v) }, onEnter: { if callOut != none and not callable().empty { call_(callable()[callAt]) } else { send_() } }).id("words").focus(not phone_).padding(0, 8)
                     .onDrop { s in dropped(s) }
                 let n = callOut == none ? 0 : callable().count
                 if n > 0 { field_.key("up") { callAt = (min(callAt, n - 1) + n - 1) % n }.key("down") { callAt = (min(callAt, n - 1) + 1) % n }.key("escape") { callOut = none } }
@@ -90,19 +90,11 @@ component callBox() { let l = callable(); column(gap: 1, align: .fill) { for i, 
 
 // The head of a chat
 func under(c) { let g = talk.group; if c.typing != none { return doing(c) }; if c.kind == "person" { return c.mine ? t("Notes to yourself") : c.id == "777000" ? t("Messages from Telegram itself") : c.bot ? t("Bot") : lastSeen(c.id) }; if c.kind == "channel" { return t("{} followers", few(c.people)) }; if c.people > 12 { return t("{} members", few(c.people)) }; if g != none { let l = g.people.map({ it.me ? t("You") : plain_(it.name).before(" ") }); return l.take(8).join(", ") + (l.count > 8 ? " …" : "") }; return "" }
-component head_() { let c = talk.row; let s = under(c)
-    row(gap: 10) {
-        row(gap: 11) { face(c.id, c.pic, c.name, c.tint, 34, c.kind); column(gap: 0) { row(gap: 5) { text(c.name, 14.5).weight(600).lines(1); if c.real { symbol("seal-check.fill", 15).color(.accent) }; if c.fake { text(t("SCAM"), 9.5).weight(700).color(.red) }; if c.muted { symbol("bell-slash", 13).color(.text3) }; if c.timer > 0 { symbol("timer", 14).color(.text3).tip(t("New messages vanish after {}", span(c.timer))) } }; if s != "" { text(s, 11.5).lines(1).color(c.typing != none or seen_[c.id]?.online == true and c.kind == "person" ? .accent : .text2) } } }.fillWidth().press(0.99).onTap { if panel != none { panel = none } else { spawn { about_(talk.id) } } }
-        iconButton("magnifying-glass", tip: "Search in this chat", on: seek != none) { seek = seek == none ? [text: "", hits: [], i: 0] : none }
-        iconButton("sidebar-simple", tip: "Info", on: panel != none) { if panel != none { panel = none } else { spawn { about_(talk.id) } } }
-        iconButton("dots-three", tip: "More").menu { command("Choose messages", symbol: "check-circle") { picked = [] }; command("Media, links and files", symbol: "images") { spawn { about_(talk.id); if panel != none { panel.page = "media"; media_("media") } } }; if c.kind == "person" or c.kind == "group" and may(rooms[c.id], "can_change_info") { command("Disappearing messages…", symbol: "timer") { form = [kind: "timer", chat: c.id, secs: c.timer] } }; command("Export the chat…", symbol: "export") { export_(c) }; line(); chatMenu(c) }
-    }.height(52).padding(16, 0)
-}
 func export_(c) { let to = files.save(t("Telegram chat with {}", c.name).replace("/", "-") + ".txt"); if to != none { try { ask("export", [chat: c.id, path: files.path(to)]); hint_(t("The chat was saved")) } catch e { oops(e) } } }
 func hunt() { let s = seek; let q = s.text.trim(); if q.count < 2 { s.hits = []; return }; sleep(0.2); if seek != s or s.text.trim() != q { return }; let r = (try ask("search", [text: q, chat: talk.id])) ?? []; if seek == s and s.text.trim() == q { s.hits = r; s.i = 0; if not r.empty { jump(r[0].id) } } }
 func hit(d) { let s = seek; if s.hits.empty { return }; s.i = (s.i + d + s.hits.count) % s.hits.count; jump(s.hits[s.i].id) }
 
-component talk_() { let k = talk; let c = k.row; let group = c.kind == "group"; let W = max(200, min(560, (wide() - 60) * 0.74))
+component talk_() { let k = talk; let c = k.row; let group = c.kind == "group"; let W = bubbleW()
     column(gap: 0, align: .fill) {
         head_(); divider()
         if seek != none { row(gap: 8) { search($seek.text, hint: "Search in this chat", onEnter: { hit(1) }) { v in seek.text = v; spawn { hunt() } }.focus().fillWidth(); small(seek.hits.empty ? (seek.text.trim().count > 1 ? t("No Results") : "") : (seek.i + 1) + "/" + seek.hits.count).digits(); iconButton("caret-up", tip: "Older") { hit(1) }; iconButton("caret-down", tip: "Newer") { hit(-1) }; iconButton("x", tip: "Close") { seek = none } }.padding(14, 0).height(46).key("escape") { seek = none }.enter(.fade); divider() }

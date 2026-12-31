@@ -21,7 +21,7 @@ state remark = none             // a line at the bottom that goes away by itself
 state seen_ = [:]               // who is online, or was when
 state faces = [:]               // pictures that came later
 state people_ = none            // the contacts, when one looks at them
-save set_ = [stay: true, tell: true, words: true, sound: true, size: 14, back: "plain", media: true]
+save set_ = [stay: true, tell: true, words: true, sound: true, size: phone_ ? 16 : 14, back: "plain", media: true]
 var stale = false
 var listAt = 0
 

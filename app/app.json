@@ -1,13 +1,30 @@
 {
   "id": "telegram-for-astraos",
   "name": "Telegram (for astraOS)",
-  "version": "1.2",
+  "version": "1.3",
   "author": "ryzen's tech!",
-  "about": "Your Telegram chats, groups and channels on astraOS. Unofficial app, not affiliated with Telegram FZ-LLC. On computers made with TDLib by Aliaksei Levin and Arseny Smirnov; on phones Telegram's own web client.",
+  "about": "Your Telegram chats, groups and channels on astraOS, on computers and phones. Unofficial app, not affiliated with Telegram FZ-LLC. Made with TDLib by Aliaksei Levin and Arseny Smirnov.",
   "icon": "icon.png",
   "category": "internet",
-  "words": ["telegram", "chat", "messages", "messaggi", "groups", "gruppi", "channels", "canali", "tg"],
-  "opens": ["tg"],
-  "allow": ["programs", "network", "files", "microphone"],
+  "words": [
+    "telegram",
+    "chat",
+    "messages",
+    "messaggi",
+    "groups",
+    "gruppi",
+    "channels",
+    "canali",
+    "tg"
+  ],
+  "opens": [
+    "tg"
+  ],
+  "allow": [
+    "programs",
+    "network",
+    "files",
+    "microphone"
+  ],
   "system": "27.1"
 }

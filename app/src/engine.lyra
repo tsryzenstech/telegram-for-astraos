@@ -9,7 +9,7 @@ let demo = app.env("TELEGRAM_DEMO") == "1"
 func begin_() {
     if demo { spawn { demoBegin() }; return }
     let p = try app.program("telegram-engine")
-    if p == none { net = [state: "broken", text: t("This app does not run on this kind of computer")]; return }
+    if p == none { net = [state: "broken", text: t((phone_ ? "This app does not run on this kind of phone" : "This app does not run on this kind of computer"))]; return }
     try { engine = process.start([p], onEnd: { c in ended(c) }) { s in hear(s) } } catch e { net = [state: "broken", text: t(str(e))] }
 }
 func ended(c) {

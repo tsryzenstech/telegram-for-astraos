@@ -111,7 +111,6 @@ component msgMenu(m) {
 
 // How a message looks
 func sized(d, W, H) { let w = d.w ?? 0; let h = d.h ?? 0; if w < 1 or h < 1 { return [min(W, 240), 180] }; let k = min(W / w, H / h); return [round(max(min(W, 150), min(W, w * k))), round(max(96, min(H, h * k)))] }
-func wide() { return win.width - 322 - (panel != none ? 311 : 0) }
 component stamp(m, c) { row(gap: 3) { if m.pin { symbol("push-pin.fill", 9.5).color(c.fade(0.7)) }; if m.edited { text(t("edited"), 10.5).color(c.fade(0.65)) }; if m.views != none { symbol("eye", 11).color(c.fade(0.65)); text(few(m.views), 10.5).color(c.fade(0.65)) }; text(when(m.time, as: "time"), 10.5).color(c.fade(0.65)).digits(); if m.me and talk?.row.kind != "channel" { ticks(m.status, c, 12.5) } }.height(14) }
 /// How many digits are as wide as what stands at the end of the last line.
 func roomFor(m) { return 5 + (m.me ? 2 : 0) + (m.edited ? 5 : 0) + (m.pin ? 2 : 0) + (m.views != none ? 5 : 0) + (when(m.time, as: "time").count > 5 ? 3 : 0) }

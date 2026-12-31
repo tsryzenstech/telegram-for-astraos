@@ -40,16 +40,16 @@ A package without it asks for the two values at the first start.
 
 ## On phones
 
-On a phone with astraOS it shows the web client that Telegram itself makes (web.telegram.org/a), dressed for a phone: a bar of its own below, back by the edge, downloads and
-sharing with those of the system, and sign-in and history apart from the browser. The common half of such apps is
-[mobile/clients/site](https://github.com/tnuproject/astraos/tree/mobile/mobile/clients/site) of astraOS; what is special to
-this one is `app/phone/src/site.lyra`. One
-signs in with the phone number and the code from Telegram, or with the QR code. The API key of the computer version is not
-part of the package for phones.
+On a phone with astraOS it is the same app with the same engine, laid out for a phone: one page after the other, a bar of
+glass below, large titles, back by the edge. Only `app/phone/src/frame.lyra` is different there; it stands in the place of
+`app/src/frame.lyra`. One signs in with the number and the code, or with a code for the camera of another phone. While the app
+is closed it goes on listening for messages, if one does not switch that off in its settings; after a restart of the phone it
+has to be opened once.
 
 ## Building
 
-GitHub Actions build the engine for x86_64 and 64-bit ARM (`.github/workflows/engine.yml`). With what they
+GitHub Actions build the engine for x86_64 and 64-bit ARM, and for phones (`phone-aarch64`, `phone-x86_64`: they go
+into `app/phone/bin/android-aarch64` and `app/phone/bin/android-x86_64`) (`.github/workflows/engine.yml`). With what they
 made unpacked in `build/engine-x86_64` and `build/engine-aarch64`,
 
     bash pack.sh OUT.apkg KEY

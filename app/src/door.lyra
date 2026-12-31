@@ -16,41 +16,32 @@ component wrong_() { if (net.wrong ?? "") != "" { text(net.wrong, 12.5).color(.r
 component head2(name, words_) { text(name, 21).weight(650).enter(.up); if words_ != "" { text(words_, 13.5).color(.text2).enter(.up) } }
 component go2(run, words_ = "Continue") { wrong_(); row(gap: 8) { gap(); button(in_.busy ? "One moment…" : words_, style: .main, disabled: in_.busy) { run() } } }
 
-component pairing() { let s = net.state
-    stack { stack { gap() }.fill().background(app.dark ? gradient(#10212e, #101014, kind: "slant") : gradient(#e1f1fc, #f7f7fa, kind: "slant"))
-        if s == "broken" { nothing("warning-circle", "Telegram cannot go on", net.text ?? "") { button("Try again", style: .main) { falls = []; net = [state: "connecting"]; if engine == none { begin_() } } } }
-        else { row(gap: 56) {
-            column(gap: 18) { appIcon(76).round(18).enter(.pop); text("Telegram", 34).weight(750); small(t("for astraOS"))
-                if s == "qr" { column(gap: 14) { for i, x in STEPS { row(gap: 13) { stack { symbol(x[1], 19).color(#2a9fe0) }.size(38, 38).round(10).background(#2a9fe022); text(x[0], 14.5).weight(500).maxWidth(270) }.enter(.up) } } }
-                else { text(t("Your chats, groups and channels, at home on astraOS."), 15).color(.text2) }
-                small(t("Unofficial. Not affiliated with Telegram FZ-LLC.")); button("App Info", style: .plain) { open("info") }.offset(-15, 0) }.width(330)
-            column(gap: 14, align: .fill) {
-                if s == "key" {
-                    head2("The key of the app", t("Telegram asks every app for a key of its own, and this copy has none. Make one with your account on my.telegram.org, under API development tools. It stays on this computer."))
-                    field($in_.a, hint: "api_id").focus().id("k1"); field($in_.b, hint: "api_hash", onEnter: { key1() }).id("k2"); go2({ key1() }); button("Open my.telegram.org", style: .plain) { board.ask("url", "https://my.telegram.org/apps") }
-                } else if s == "phone" {
-                    ways_(1); head2("Your number", t("Write it with the code of the country. Telegram sends you a code."))
-                    field($in_.a, hint: "+39 …", onEnter: { number1() }).focus().id("n"); go2({ number1() })
-                } else if s == "code" {
-                    head2("The code", t(HOW[net.how] ?? "Write the code that you got.") + " " + net.phone)
-                    field($in_.b, hint: "12345", center: true, onEnter: { code1() }, onChange: { v in in_.b = v; if v.trim().count == net.length and not in_.busy { spawn { code1() } } }).focus().id("c"); go2({ code1() })
-                    if net.next { button("Send it another way", style: .plain) { try_({ td("resendAuthenticationCode", [reason: none]) }) } }; button("Another number", style: .plain) { net = [state: "phone", wrong: ""] }
-                } else if s == "password" {
-                    head2("Your password", t("This account has a second lock: the password that you have chosen in Telegram.") + (net.hint != "" ? " " + t("Your hint: {}", net.hint) : ""))
-                    field($in_.b, hint: "Password", secret: true, onEnter: { password1() }).focus().id("p"); go2({ password1() })
-                } else if s == "mail" {
-                    head2("Your e-mail", t("Telegram wants an address for the codes.")); field($in_.a, hint: "name@example.org").focus().id("m"); go2({ try_({ td("setAuthenticationEmailAddress", [email_address: in_.a.trim()]) }) })
-                } else if s == "mailcode" {
-                    head2("The code", t("It was sent to {}", net.mail)); field($in_.b, hint: "123456", center: true).focus().id("mc"); go2({ try_({ td("checkAuthenticationEmailCode", [code: ["@type": "emailAddressAuthenticationCode", code: in_.b.trim()]]); in_.b = "" }) })
-                } else if s == "new" {
-                    head2("Your name", t("This number has no account yet. With a name it gets one, under the terms of Telegram.")); field($in_.a, hint: "First name").focus().id("f"); field($in_.b, hint: "Last name").id("l"); go2({ if in_.a.trim() != "" { try_({ td("registerUser", [first_name: in_.a.trim(), last_name: in_.b.trim(), disable_notification: false]); in_.a = ""; in_.b = "" }) } }, "Create the account")
-                } else {
-                    if s == "qr" { ways_(0) }
-                    stack { if code != none { qr(code.text, 290).id(code.text).enter(.pop) } else { ring(none, 34) } }.size(320, 320).round(18).background(#ffffff).shadow(34, 14, #00000030)
-                }
-            }.width(320)
-        } }
-    }.fill()
+component doorForm() { let s = net.state
+    column(gap: 14, align: .fill) {
+        if s == "key" {
+            head2("The key of the app", t((phone_ ? "Telegram asks every app for a key of its own, and this copy has none. Make one with your account on my.telegram.org, under API development tools. It stays on this phone." : "Telegram asks every app for a key of its own, and this copy has none. Make one with your account on my.telegram.org, under API development tools. It stays on this computer.")))
+            field($in_.a, hint: "api_id").focus().id("k1"); field($in_.b, hint: "api_hash", onEnter: { key1() }).id("k2"); go2({ key1() }); button("Open my.telegram.org", style: .plain) { board.ask("url", "https://my.telegram.org/apps") }
+        } else if s == "phone" {
+            ways_(1); head2("Your number", t("Write it with the code of the country. Telegram sends you a code."))
+            field($in_.a, hint: "+39 …", onEnter: { number1() }).focus().id("n"); go2({ number1() })
+        } else if s == "code" {
+            head2("The code", t(HOW[net.how] ?? "Write the code that you got.") + " " + net.phone)
+            field($in_.b, hint: "12345", center: true, onEnter: { code1() }, onChange: { v in in_.b = v; if v.trim().count == net.length and not in_.busy { spawn { code1() } } }).focus().id("c"); go2({ code1() })
+            if net.next { button("Send it another way", style: .plain) { try_({ td("resendAuthenticationCode", [reason: none]) }) } }; button("Another number", style: .plain) { net = [state: "phone", wrong: ""] }
+        } else if s == "password" {
+            head2("Your password", t("This account has a second lock: the password that you have chosen in Telegram.") + (net.hint != "" ? " " + t("Your hint: {}", net.hint) : ""))
+            field($in_.b, hint: "Password", secret: true, onEnter: { password1() }).focus().id("p"); go2({ password1() })
+        } else if s == "mail" {
+            head2("Your e-mail", t("Telegram wants an address for the codes.")); field($in_.a, hint: "name@example.org").focus().id("m"); go2({ try_({ td("setAuthenticationEmailAddress", [email_address: in_.a.trim()]) }) })
+        } else if s == "mailcode" {
+            head2("The code", t("It was sent to {}", net.mail)); field($in_.b, hint: "123456", center: true).focus().id("mc"); go2({ try_({ td("checkAuthenticationEmailCode", [code: ["@type": "emailAddressAuthenticationCode", code: in_.b.trim()]]); in_.b = "" }) })
+        } else if s == "new" {
+            head2("Your name", t("This number has no account yet. With a name it gets one, under the terms of Telegram.")); field($in_.a, hint: "First name").focus().id("f"); field($in_.b, hint: "Last name").id("l"); go2({ if in_.a.trim() != "" { try_({ td("registerUser", [first_name: in_.a.trim(), last_name: in_.b.trim(), disable_notification: false]); in_.a = ""; in_.b = "" }) } }, "Create the account")
+        } else {
+            if s == "qr" { ways_(0) }
+            stack { if code != none { qr(code.text, 290).id(code.text).enter(.pop) } else { ring(none, 34) } }.size(320, 320).round(18).background(#ffffff).shadow(34, 14, #00000030)
+        }
+    }
 }
 
 // What it is, who made what, and that Telegram did not
@@ -58,7 +49,7 @@ let WHAT = [
     ["Not affiliated", "This is not an official app. Telegram FZ-LLC neither made, approves nor supports it. “Telegram” and its logo are trademarks of Telegram FZ-LLC and only say which service the app connects to."],
     ["Made with TDLib", "The library that Telegram makes for apps like this one, by Aliaksei Levin and Arseny Smirnov (Boost Software License 1.0). It does all the speaking with Telegram."],
     ["Made from WhatsApp (for astraOS)", "The windows began as those of WhatsApp (for astraOS)."],
-    ["What is kept where", "Your chats are at Telegram and in a locked database on this computer. Nothing goes to anybody else."],
+    ["What is kept where", (phone_ ? "Your chats are at Telegram and in a locked database on this phone. Nothing goes to anybody else." : "Your chats are at Telegram and in a locked database on this computer. Nothing goes to anybody else.")],
     ["What it cannot do", "Calls, secret chats and stories are only in Telegram’s own apps."],
     ["Free software", "GNU GPL 3 or later. The icon belongs to Telegram."]]
 component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }

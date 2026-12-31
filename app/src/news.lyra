@@ -97,7 +97,7 @@ func filed(f) {
 }
 
 // The way in
-state byNumber = false
+state byNumber = phone_          // (a phone cannot show itself a code: there the number comes first)
 func door(s) {
     let k = s["@type"].after("authorizationState"); let was = net.state
     match k {

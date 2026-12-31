@@ -6,3 +6,4 @@ app/api.json
 api.json
 *.apkg
 *.key
+app/phone/bin/

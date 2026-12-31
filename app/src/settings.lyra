@@ -4,17 +4,16 @@ state mine_ = none; state privacy = none; state blocked_ = []; state store_ = no
 let PAGES = [you: ["user-circle", "Profile"], privacy: ["lock-simple", "Privacy"], devices: ["devices", "Devices"], chats: ["chat-circle-dots", "Chats"], news: ["bell", "Notifications"], room: ["hard-drives", "Storage"], keys: ["keyboard", "Keyboard"], info: ["info", "App Info"]]
 func loadMe() { try { mine_ = ask("me") } catch e { oops(e) }; loadPage() }
 func loadPage() { try { if page == "privacy" { privacy = ask("privacy"); blocked_ = ask("blocked") } else if page == "room" { store_ = ask("room") } else if page == "devices" { devices = ask("sessions") } } catch e { oops(e) } }
-component meSide() { row(gap: 2) { gap(82); text("Settings", 15).weight(600).fillWidth() }.height(52); scroll { column(gap: 2, align: .fill) { let m = mine_ ?? [name: net.name ?? "", pic: net.pic ?? "", phone: net.phone ?? "", about: ""]; row(gap: 12) { face(me(), m.pic, m.name, 5, 54, "me"); column(gap: 1) { text(m.name, 16).weight(600).lines(1); small(m.phone) }.fillWidth() }.padding(12, 10).round(10).background(page == "you" ? .press : .clear).hover().press(0.98).onTap { page = "you" }; gap(4)
-    for k, v in PAGES { if k != "you" { let id = k; sideItem(v[1], symbol: v[0], selected: page == id) { page = id; spawn { loadPage() } } } }; gap(8); sideItem("Sign out", symbol: "sign-out", color: .red) { if confirm("Sign out?", "The chats go from this computer. They stay at Telegram, and come back when you sign in again.", yes: "Sign out", red: true) { order("logout") } } }.padding(8, 0).padding(bottom: 8) }.fill() }
 let EVERY = [all: "Everybody", contacts: "My contacts", none: "Nobody"]
 component who_(name, k, sub = "") { let v = privacy[k]; setting(name, sub: sub) { picker(["all", "contacts", "none"].map({ [id: it, name: t(EVERY[it])] }), v) { x in privacy[k] = x; order("privacy", [what: k, to: x]) } } }
 component keyRow(k, name) { row { text(name, 13.5).fillWidth(); text(k, 12.5).weight(600).color(.text2) }.padding(14, 9) }
 component wait_() { row { gap(); ring(none, 24); gap() } }
-component mePage() { column(gap: 0, align: .fill) { row { text(PAGES[page][1], 16).weight(600) }.height(52).padding(22, 0)
+component mePage() { column(gap: 0, align: .fill) { mePageTop()
     scroll { column(gap: 18, align: .fill) {
         if page == "you" { let m = mine_; if m == none { wait_() } else {
             column(gap: 6, align: .center) { stack { face(me(), m.pic, m.name, 5, 120, "me"); stack { symbol("camera.fill", 17).color(#ffffff) }.size(36, 36).round(18).background(.accent).border(.window, 3).at(1, 1) }.size(120, 120).press(0.95).tip("Choose a picture").onTap { let p = files.pick(kinds: "image"); if p != none { try { mine_ = ask("me", [pic: p]); hint_(t("Saved")) } catch e { oops(e) } } }; small(m.phone) }
-            group { setting("First name") { field($m.first).width(260) }; setting("Last name") { field($m.last).width(260) }; setting("Name for the search", sub: "Others find you with it, without your number.") { field($m.handle, hint: "username").width(260) }; setting("About") { field($m.about).width(300) } }
+            if phone_ { column(gap: 6, align: .fill) { block_("First name"); field($m.first); block_("Last name"); field($m.last); block_("Name for the search"); field($m.handle, hint: "username"); small("Others find you with it, without your number.").padding(left: 12); block_("About"); field($m.about) } }
+            else { group { setting("First name") { field($m.first).width(260) }; setting("Last name") { field($m.last).width(260) }; setting("Name for the search", sub: "Others find you with it, without your number.") { field($m.handle, hint: "username").width(260) }; setting("About") { field($m.about).width(300) } } }
             row { gap(); button("Save", style: .main, disabled: m.first.trim() == "") { try { mine_ = ask("me", [first: m.first.trim(), last: m.last.trim(), about: m.about.trim(), handle: m.handle.trim().replace("@", "")]); net.name = mine_.name; hint_(t("Saved")) } catch e { oops(e) } } } } }
         else if page == "privacy" { if privacy == none { wait_() } else {
             group("Who sees") { who_("My number", "phone"); who_("Last seen", "seen"); who_("My picture", "pic"); who_("About me", "bio"); who_("My name at what others forward", "forward") }
@@ -22,65 +21,21 @@ component mePage() { column(gap: 0, align: .fill) { row { text(PAGES[page][1], 1
             small("People that you have let in or shut out one by one in Telegram stay as they are.")
             group("Blocked") { if blocked_.empty { setting("Nobody is blocked") {} }; for b in blocked_ { let x = b; row(gap: 10) { face(x.id, x.pic, x.name, x.tint, 32); text(x.name, 13.5).weight(600).fillWidth(); button("Unblock") { blocked_.remove(x); order("block", [id: x.id, on: false]) } }.padding(14, 8) } } } }
         else if page == "devices" { if devices == none { wait_() } else {
-            group { for d in devices { let x = d; row(gap: 12) { symbol(x.here ? "desktop" : "device-mobile", 22).color(x.here ? .accent : .text2); column(gap: 1) { text(x.name, 13.5).weight(600).lines(1); small(x.where).lines(1); small(x.here ? t("This computer") : fullTime(x.time)) }.fillWidth(); if not x.here { button("End") { devices.remove(x); order("endsession", [id: x.id]) } } }.padding(14, 9).id(x.id) } }
+            group { for d in devices { let x = d; row(gap: 12) { symbol(x.here and not phone_ ? "desktop" : "device-mobile", 22).color(x.here ? .accent : .text2); column(gap: 1) { text(x.name, 13.5).weight(600).lines(1); small(x.where).lines(1); small(x.here ? t((phone_ ? "This phone" : "This computer")) : fullTime(x.time)) }.fillWidth(); if not x.here { button("End") { devices.remove(x); order("endsession", [id: x.id]) } } }.padding(14, 9).id(x.id) } }
             if devices.count > 1 { row { button("End all the others", style: .red) { if confirm("End all the others?", "Every other device has to sign in again.", yes: "End them", red: true) { try { ask("endothers"); devices = ask("sessions") } catch e { oops(e) } } }; gap() } } } }
         else if page == "chats" {
-            group("Writing") { setting("Size of the text") { slider($set_.size, from: 12, to: 20, step: 1).width(180) } }
-            group("Behind the messages") { setting("Colour") { segment([[id: "plain", name: "Plain"], [id: "tint", name: "Accent"], [id: "sky", name: "Sky"], [id: "dusk", name: "Dusk"]], $set_.back) } }
+            group("Writing") { setting("Size of the text") { slider($set_.size, from: 12, to: phone_ ? 24 : 20, step: 1).width(180) } }
+            group("Behind the messages") { if phone_ { segment([[id: "plain", name: "Plain"], [id: "tint", name: "Accent"], [id: "sky", name: "Sky"], [id: "dusk", name: "Dusk"]], $set_.back) } else { setting("Colour") { segment([[id: "plain", name: "Plain"], [id: "tint", name: "Accent"], [id: "sky", name: "Sky"], [id: "dusk", name: "Dusk"]], $set_.back) } } }
             group("Files") { setting("Fetch what is on the screen", sub: "Pictures, voice messages and short films, when you see them") { toggle($set_.media) } } }
-        else if page == "news" { group { setting("Notifications") { toggle($set_.tell) }; setting("Show what was written") { toggle($set_.words) }.disabled(not set_.tell); setting("With a sound") { toggle($set_.sound) }.disabled(not set_.tell) }; group { setting("Stay when the window is closed", sub: "Messages keep coming, and you are told.") { toggle($set_.stay) { v in app.stay(v) } } } }
+        else if page == "news" { group { setting("Notifications") { toggle($set_.tell) }; setting("Show what was written") { toggle($set_.words) }.disabled(not set_.tell); setting("With a sound") { toggle($set_.sound) }.disabled(not set_.tell) }; group { setting(phone_ ? "Stay when the app is closed" : "Stay when the window is closed", sub: "Messages keep coming, and you are told.") { toggle($set_.stay) { v in app.stay(v) } } } }
         else if page == "room" { if store_ == none { wait_() } else {
             group { setting("Pictures, films and files") { text(store_.media.bytes(), 13.5).weight(600).digits() }; setting("Messages") { text(store_.words.bytes(), 13.5).weight(600).digits() } }
-            row(gap: 8) { button("Remove those older than a month") { tidy(30) }; button("Remove all of them", style: .red) { tidy(0) }; gap() }; small("Only the files on this computer go. They are still at Telegram and are fetched again when you look at them.") } }
+            row(gap: 8) { button("Remove those older than a month") { tidy(30) }; button("Remove all of them", style: .red) { tidy(0) }; gap() }; small((phone_ ? "Only the files on this phone go. They are still at Telegram and are fetched again when you look at them." : "Only the files on this computer go. They are still at Telegram and are fetched again when you look at them.")) } }
         else if page == "keys" { group { keyRow("Ctrl N", "New Chat"); keyRow("Ctrl F", "Search in this chat"); keyRow("Ctrl K", "Search everywhere"); keyRow("Ctrl Shift ] / [", "Next and last chat"); keyRow("Ctrl Shift U", "Mark as unread"); keyRow("Ctrl Shift M", "Mute"); keyRow("Ctrl E", "Archive"); keyRow("Ctrl I", "Info"); keyRow("Ctrl 1 … 3", "Contacts, chats, settings"); keyRow("↑", "Change your last message"); keyRow("Shift Enter", "New line") }; group("Looks of words") { keyRow("**…**", "Bold"); keyRow("__…__", "Italic"); keyRow("~~…~~", "Struck out"); keyRow("||…||", "Hidden until it is pressed"); keyRow("`…`", "Code") } }
         else { infoBody() }
-    }.padding(22, 6).padding(bottom: 30).maxWidth(680) }.fill().id("me" + page)
+    }.padding(left: SIDE, right: SIDE, top: 6, bottom: 30 + under_()).maxWidth(680) }.fill().id("me" + page)
 }.fill() }
-func tidy(days) { if not confirm("Remove the files from this computer?", "They are still at Telegram.", yes: "Remove", red: true) { return }; try { ask("tidy", [days: days]); store_ = ask("room") } catch e { oops(e) } }
+func tidy(days) { if not confirm((phone_ ? "Remove the files from this phone?" : "Remove the files from this computer?"), "They are still at Telegram.", yes: "Remove", red: true) { return }; try { ask("tidy", [days: days]); store_ = ask("room") } catch e { oops(e) } }
 
 component toast() { let r = remark; row(gap: 10) { if r.bad { symbol("warning.fill", 16).color(#ff9f0a) }; text(r.text, 13).weight(550).lines(3).maxWidth(420); if r.act != none { button(r.act, style: .tint) { let f = r.run; remark = none; f() } } }.padding(16, 10).round(10).glass(.panel).border(.line, 1).shadow(20, 8) }
 func back_() { let k = set_.back; return k == "tint" ? .accent.fade(0.08) : k == "sky" ? (app.dark ? #10202e : #dcecf7) : k == "dusk" ? (app.dark ? #221a2c : #efe6f6) : .window }
-
-window main "Telegram (for astraOS)", width: 1120, height: 740, minWidth: 780, minHeight: 500 {
-    stack {
-        if not inside() { pairing() }
-        else {
-            row(gap: 0, align: .fill) { side_().width(320); divider().width(1).background(.window)
-                row(gap: 0, align: .fill) {
-                    if tab == "me" { mePage() }
-                    else if talk != none { talk_().background(back_()); if panel != none { divider().width(1); panel_() } }
-                    else { stack { nothing("app", "Telegram (for astraOS)", "Choose a chat, or begin a new one."); small(t("Unofficial. Not affiliated with Telegram FZ-LLC.")).at(0.5, 1).offset(0, -18) }.fill() }
-                }.fill().background(.window)
-            }.fill()
-        }
-        if show_ != none { large() }
-        if remark != none { toast().at(0.5, 0).offset(0, 66).enter(.pop).exit(.fade) }
-        if form != none and form.kind != "new" { sheet_() }
-    }.fill()
-}
-
-func near_(d) { let i = chats.findIndex({ it.id == at }); let k = i == none ? 0 : i + d; if k >= 0 and k < chats.count { go(chats[k].id) } }
-menu "Chat" {
-    let c = talk?.row
-    command("New Chat", symbol: "note-pencil", keys: "cmd+n", disabled: not inside()) { go_("chats"); fresh_() }
-    command("New Group", symbol: "users", keys: "cmd+shift+n", disabled: not inside()) { go_("chats"); fresh_(); form.what = "group" }
-    line()
-    command("Search in this chat", symbol: "magnifying-glass", keys: "cmd+f", disabled: c == none) { seek = seek == none ? [text: "", hits: [], i: 0] : none }
-    command("Search everywhere", symbol: "magnifying-glass", keys: "cmd+k", disabled: not inside()) { go_("chats"); win.focus("find") }
-    command("Info", symbol: "info", keys: "cmd+i", disabled: c == none) { if panel != none { panel = none } else { spawn { about_(talk.id) } } }
-    line()
-    command("Mark as unread", symbol: "circle", keys: "cmd+shift+u", disabled: c == none) { order("unread", [chat: c.id]) }
-    command(c?.muted == true ? "Unmute" : "Mute…", symbol: "bell-slash", keys: "cmd+shift+m", disabled: c == none) { if c.muted { order("mute", [chat: c.id, till: 0]) } else { form = [kind: "mute", chat: c.id] } }
-    command(c?.archived == true ? "Unarchive" : "Archive", symbol: "archive", keys: "cmd+e", disabled: c == none) { order("archive", [chat: c.id, on: not c.archived]); shut() }
-    line()
-    command("App Info", symbol: "info") { open("info") }
-}
-menu "View" {
-    for i, x in [["people", "Contacts"], ["chats", "Chats"], ["me", "Settings"]] { let id = x[0]; command(x[1], keys: "cmd+" + (i + 1), on: tab == id, disabled: not inside()) { go_(id) } }
-    line()
-    command("Next chat", keys: "cmd+shift+]", disabled: talk == none) { near_(1) }
-    command("Last chat", keys: "cmd+shift+[", disabled: talk == none) { near_(-1) }
-    line()
-    command("Larger text", keys: "cmd+plus", disabled: set_.size >= 20) { set_.size += 1 }
-    command("Smaller text", keys: "cmd+minus", disabled: set_.size <= 12) { set_.size -= 1 }
-}

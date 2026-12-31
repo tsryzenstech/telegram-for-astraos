@@ -1,0 +1,128 @@
+// How Telegram lies on a phone: one page after the other, and below, as glass over them, where one can go.
+let phone_ = true
+let SIDE = 16
+let EDGE = 0        // (free beside a picture that is shown large)
+/// Letters and pictures are a little larger here: one reads them at arm's length and touches them with a thumb.
+func z(n) { return n * 1.16 }
+/// So much is free under what one can scroll: the last line goes above the glass.
+func under_() { return bar_() ? app.bottom + 74 : app.bottom + 12 }
+func wide() { return win.width }
+func bubbleW() { return min(460, win.width * 0.8) }
+state deep = false              // a page of the settings is open
+func bar_() { return inside() and not (tab == "chats" and talk != none) and form?.kind != "new" and not (tab == "me" and deep) and show_ == none }
+
+/// The title of a page, large, and what can be done there.
+component top_(name) { row(gap: 8) { text(name, 28).weight(700).lines(1).fillWidth() }.padding(left: 18, right: 14).height(52) }
+component backTop(name, back) { row(gap: 4) { iconButton("caret-left", tip: "Back") { back() }; text(name, 18).weight(650).lines(1).fillWidth() }.padding(left: 8, right: 14).height(52) }
+
+component chatLine(c) {
+    let dim = .text2; let g = gist(c.last)
+    row(gap: 13) {
+        stack { face(c.id, c.pic, c.name, c.tint, 56, c.kind); if c.kind == "person" and seen_[c.id]?.online == true { stack { gap() }.size(16, 16).round(8).background(#30d158).border(.window, 2.5).at(1, 1) } }.size(56, 56)
+        column(gap: 3) {
+            row(gap: 6) { row(gap: 5) { if c.kind != "person" { symbol(c.kind == "group" ? "users-three.fill" : "megaphone-simple.fill", 14).color(dim) }; text(c.name, 16.5).weight(600).lines(1); if c.real { symbol("seal-check.fill", 14).color(.accent) }; gap() }.fillWidth(); if c.last?.me == true and not (c.last.kind in ["note", "call"]) and not c.mine { ticks(c.last.status, c.last.status > 2 ? .accent : .text2, 15) }; if c.time > 0 { text(shortTime(c.time), 13).color(c.unread > 0 and not c.muted ? .accent : .text2) } }
+            row(gap: 6) {
+                if c.typing != none { text(doing(c), 14.5).weight(500).lines(1).color(.accent).fillWidth() }
+                else if c.draft != "" { text(t("Draft:"), 14.5).weight(600).color(.red); text(c.draft.replace("\n", " "), 14.5).lines(1).color(dim).fillWidth() }
+                else if c.last == none { gap() }
+                else { if g.symbol != "" { symbol(g.symbol, 15).color(dim) }; text((c.last.who != none and c.last.kind != "note" ? c.last.who + ": " : "") + g.text, 14.5).lines(1).color(dim).fillWidth() }
+                if c.muted { symbol("bell-slash", 14).color(.text3) }
+                if c.pinned { symbol("push-pin.fill", 13).color(.text3) }
+                if c.called { count_("@", .accent, .onAccent) }
+                if c.unread > 0 { count_(c.unread, c.muted ? .text3 : .accent, .onAccent) } else if c.marked { stack { gap() }.size(12, 12).round(6).background(.accent) }
+            }
+        }.fillWidth()
+    }.padding(10, 9).round(16).press(0.985).id(c.id)
+    .onTap { go(c.id) }
+    .context { chatMenu(c) }.exit(.fade)
+}
+func busy_() { return net.state != "online" }
+component side_() { column(gap: 0, align: .fill) {
+    if form?.kind == "new" { newSide() }
+    else if tab == "me" { if deep { mePage() } else { meSide() } }
+    else {
+        row(gap: 6) {
+            if filter == "archived" and tab == "chats" { iconButton("caret-left", tip: "All Chats") { filter = "all"; stale = true } } else { gap(6) }
+            text(tab == "people" ? "Contacts" : filter == "archived" ? "Archived" : "Chats", 28).weight(700).lines(1).fillWidth()
+            if busy_() { ring(none, 17) }
+            iconButton("note-pencil", tip: "New Chat") { fresh_() } }.padding(left: 12, right: 14).height(52)
+        row { search($find) { v in find = v; spawn { seek_() } }.id("find").fillWidth() }.padding(14, 0).padding(bottom: 10)
+        if found != none { results() }
+        else if tab == "people" { peopleSide() }
+        else {
+            if filter == "archived" { small("Chats that you have put away. They come back when somebody writes, unless they are muted.").padding(18, 0).padding(bottom: 8) }
+            else { scroll(across: true, bar: false) { row(gap: 7) { chip("all", "All"); for f in folders { let x = f; chip(x.id, x.name) }; chip("unread", "Unread"); chip("people", "People"); chip("groups", "Groups"); chip("channels", "Channels") }.padding(14, 0) }.height(42) }
+            if chats.empty { if full.main == true or filter != "all" { nothing("chats-circle", filter == "unread" ? "All read" : "No chats here", "") } else { stack { ring(none, 26) }.fill() } }
+            else { scroll { column(gap: 0, align: .fill) {
+                if filter == "all" and counts.archived > 0 { row(gap: 13) { stack { symbol("archive", 23).color(.text2) }.size(56, 34); text("Archived", 16).weight(600).fillWidth(); if counts.archivedUnread > 0 { count_(counts.archivedUnread, .text3, .onAccent) }; symbol("caret-right", 14).color(.text3) }.padding(10, 4).round(14).press(0.98).onTap { filter = "archived"; stale = true } }
+                for c in chats { chatLine(c) }
+                if chats.count >= room_ { row { gap(); ring(none, 18); gap() }.height(40).id("more" + room_).onShow { room_ += 80; stale = true; let l = filter == "archived" ? "archive" : filter.starts("f") ? filter : "main"; spawn { more_(l) } } }
+            }.padding(left: 8, right: 8, bottom: under_()) }.fill().id("chats" + filter) }
+        }
+    }
+}.fill().padding(top: app.top) }
+component newTop(f) { backTop(f.what == "group" ? "New Group" : f.what == "number" ? "New Contact" : "New Chat", { if f.what != "" { f.what = "" } else { form = none } }) }
+component mePageTop() { backTop(PAGES[page][1], { deep = false }) }
+component panelTop(name, back = none) { backTop(name, { if back != none { back() } else { panel = none } }) }
+component panel_() { panelBody().padding(top: app.top) }
+
+component meSide() { top_("Settings")
+    scroll { column(gap: 14, align: .fill) { let m = mine_ ?? [name: net.name ?? "", pic: net.pic ?? "", phone: net.phone ?? "", about: ""]
+        row(gap: 14) { face(me(), m.pic, m.name, 5, 64, "me"); column(gap: 2) { text(m.name, 19).weight(650).lines(1); small(m.phone) }.fillWidth(); symbol("caret-right", 15).color(.text3) }.padding(14, 12).round(20).background(.card).press(0.98).onTap { page = "you"; deep = true }
+        column(gap: 0, align: .fill) { for k, v in PAGES { if not (k in ["you", "keys"]) { let id = k; row(gap: 13) { stack { symbol(v[0] + ".fill", 18).color(#ffffff) }.size(32, 32).round(9).background(HUES[id] ?? .accent); text(v[1], 16).fillWidth(); symbol("caret-right", 14).color(.text3) }.padding(14, 10).press(0.985).onTap { page = id; deep = true; spawn { loadPage() } } } } }.round(20).background(.card).clip()
+        row(gap: 13) { stack { symbol("sign-out", 18).color(#ffffff) }.size(32, 32).round(9).background(#ff453a); text("Sign out", 16).color(.red).fillWidth() }.padding(14, 10).round(20).background(.card).press(0.985).onTap { if confirm("Sign out?", "The chats go from this phone. They stay at Telegram, and come back when you sign in again.", yes: "Sign out", red: true) { order("logout") } }
+        small(t("Unofficial. Not affiliated with Telegram FZ-LLC.")).padding(6, 0)
+    }.padding(left: 14, right: 14, top: 4, bottom: under_()) }.fill() }
+let HUES = [privacy: #8e8e93, devices: #ff9f0a, chats: #0a84ff, news: #ff453a, room: #30a46c, info: #5e5ce6]
+
+component head_() { let c = talk.row; let s = under(c)
+    row(gap: 6) {
+        row(gap: 1) { symbol("caret-left.bold", 21).color(.accent); let n = max(0, (counts.unread ?? 0) - (c.unread > 0 ? 1 : 0)); if n > 0 { count_(n) } }.padding(8, 8).press(0.9).onTap { shut() }
+        row(gap: 11) { face(c.id, c.pic, c.name, c.tint, 40, c.kind); column(gap: 0) { row(gap: 5) { text(c.name, 16.5).weight(650).lines(1); if c.real { symbol("seal-check.fill", 15).color(.accent) }; if c.fake { text(t("SCAM"), 10).weight(700).color(.red) }; if c.muted { symbol("bell-slash", 13).color(.text3) }; if c.timer > 0 { symbol("timer", 14).color(.text3) } }; if s != "" { text(s, 12.5).lines(1).color(c.typing != none or seen_[c.id]?.online == true and c.kind == "person" ? .accent : .text2) } } }.fillWidth().press(0.98).onTap { spawn { about_(talk.id) } }
+        iconButton("magnifying-glass", tip: "Search in this chat", on: seek != none) { seek = seek == none ? [text: "", hits: [], i: 0] : none }
+        iconButton("dots-three", tip: "More").menu { command("Info", symbol: "info") { spawn { about_(talk.id) } }; command("Choose messages", symbol: "check-circle") { picked = [] }; command("Media, links and files", symbol: "images") { spawn { about_(talk.id); if panel != none { panel.page = "media"; media_("media") } } }; if c.kind == "person" or c.kind == "group" and may(rooms[c.id], "can_change_info") { command("Disappearing messages…", symbol: "timer") { form = [kind: "timer", chat: c.id, secs: c.timer] } }; command("Export the chat…", symbol: "export") { export_(c) }; line(); chatMenu(c) }
+    }.height(56).padding(left: 4, right: 10)
+}
+
+/// The way in: what it is, and one question.
+component pairing() { let s = net.state
+    stack { stack { gap() }.fill().background(app.dark ? gradient(#10212e, #101014, kind: "slant") : gradient(#e1f1fc, #f7f7fa, kind: "slant"))
+        if s == "broken" { nothing("warning-circle", "Telegram cannot go on", net.text ?? "") { button("Try again", style: .main) { falls = []; net = [state: "connecting"]; if engine == none { begin_() } } } }
+        else { scroll { column(gap: 24, align: .center) {
+            column(gap: 8, align: .center) { appIcon(84).round(20).enter(.pop); text("Telegram", 30).weight(750); if s in ["phone", "qr", "connecting"] { text(t("Your chats, groups and channels, at home on astraOS."), 15).color(.text2).align(.center).maxWidth(300) } }
+            if s == "connecting" or s == "out" { ring(none, 30) } else { doorForm().maxWidth(340) }
+            if s == "qr" { column(gap: 12) { for i, x in STEPS { row(gap: 12) { stack { symbol(x[1], 18).color(#2a9fe0) }.size(36, 36).round(10).background(#2a9fe022); text(x[0], 14).weight(500).fillWidth() } } }.maxWidth(340) }
+            column(gap: 0, align: .center) { small(t("Unofficial. Not affiliated with Telegram FZ-LLC.")); button("App Info", style: .plain) { info_ = true } }
+        }.padding(left: 22, right: 22, top: app.top + 44, bottom: app.bottom + 24) }.fill() }
+    }.fill()
+}
+state info_ = false
+
+component foot_() { row(gap: 0) { for x in [["people", "address-book", "Contacts"], ["chats", "chats-circle", "Chats"], ["me", "gear-six", "Settings"]] { let id = x[0]; let on = tab == id; let n = id == "chats" ? counts.unread ?? 0 : 0
+    column(gap: 2, align: .center) { stack { symbol(on ? x[1] + ".fill" : x[1], 22).color(on ? .accent : .text); if n > 0 { count_(n).at(1, 0).offset(13, -5) } }.size(30, 24); text(t(x[2]), 10).weight(on ? 700 : 600).color(on ? .text : .text2).lines(1, fit: true) }.fillWidth().press(0.88).onTap { if tab == id and id == "chats" { filter = "all"; stale = true }; go_(id) } }
+    }.padding(8, 0).height(60).round(30).glass(.panel).border(.line, 1).shadow(24, 10, #00000040).maxWidth(480) }
+
+window main "Telegram (for astraOS)", width: 384, height: 832 {
+    let on = tab == "chats" and talk != none
+    if show_ != none { app.back { unlook() } }
+    else if info_ { app.back { info_ = false } }
+    else if form?.kind == "new" { app.back { if form.what != "" { form.what = "" } else { form = none } } }
+    else if on and panel != none { app.back { if (panel.page ?? "") != "" { panel.page = "" } else { panel = none } } }
+    else if on { app.back { if picked != none { picked = none } else if seek != none { seek = none } else { shut() } } }
+    else if tab == "me" and deep { app.back { deep = false } }
+    else if tab == "chats" and filter == "archived" { app.back { filter = "all"; stale = true } }
+    else if inside() and tab != "chats" { app.back { go_("chats") } }
+    stack {
+        if not inside() { pairing() }
+        else {
+            stack { side_() }.fill().id(form?.kind == "new" ? "new" : tab + (tab == "me" and deep ? page : "")).enter(.fade)
+            if bar_() { stack { foot_() }.padding(left: 14, right: 14, bottom: app.bottom + 4).at(0.5, 1).enter(.up).exit(.down) }
+            if on { stack { talk_() }.fill().padding(top: app.top, bottom: app.bottom).background(back_()).id("talk").enter(.right).exit(.right) }
+            if on and panel != none { stack { panel_() }.fill().background(.window).id("panel").enter(.right).exit(.right) }
+        }
+        if info_ { column(gap: 0, align: .fill) { backTop("App Info", { info_ = false }); scroll { infoBody().padding(left: 20, right: 20, top: 8, bottom: app.bottom + 20) }.fill() }.fill().padding(top: app.top).background(.window).enter(.right).exit(.right) }
+        if show_ != none { large() }
+        if remark != none { toast().at(0.5, 0).offset(0, app.top + 60).enter(.pop).exit(.fade) }
+        if form != none and form.kind != "new" { sheet_() }
+    }.fill().bare(edges: true).background(.window)
+}
