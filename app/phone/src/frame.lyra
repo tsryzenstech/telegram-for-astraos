@@ -8,6 +8,16 @@ func z(n) { return n * 1.16 }
 func under_() { return bar_() ? app.bottom + 74 : app.bottom + 12 }
 func wide() { return win.width }
 func bubbleW() { return min(460, win.width * 0.8) }
+// The colours of a message, as one knows them from Telegram
+func mineBg() { return app.dark ? #2b5278 : #e3f6d3 }
+func theirBg() { return app.dark ? #1c242d : #ffffff }
+func mineInk() { return .text }
+func mineMark() { return app.dark ? #6ab3f3 : #4fae4e }
+func markInk() { return app.dark ? #15202b : #ffffff }
+func mineSoft() { return app.dark ? #0000002e : #4fae4e1f }
+func linkInk(mine) { return app.dark ? #6ab3f3 : #2481cc }
+func readInk(c) { return app.dark ? #7fc1f7 : #4fae4e }
+func soft_(m, c) { return m.me ? (app.dark ? #b9d8f2 : #3f8f3e) : c }
 state deep = false              // a page of the settings is open
 func bar_() { return inside() and not (tab == "chats" and talk != none) and form?.kind != "new" and not (tab == "me" and deep) and show_ == none }
 

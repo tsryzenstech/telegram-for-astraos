@@ -6,6 +6,16 @@ func z(n) { return n }
 func under_() { return 0 }
 func wide() { return win.width - 322 - (panel != none ? 311 : 0) }
 func bubbleW() { return max(200, min(560, (wide() - 60) * 0.74)) }
+// The colours of a message: on a computer those of the system
+func mineBg() { return .accent }
+func theirBg() { return .card }
+func mineInk() { return .onAccent }
+func mineMark() { return .onAccent }
+func markInk() { return .accent }
+func mineSoft() { return #ffffff24 }
+func linkInk(mine) { return mine ? .onAccent : .accent }
+func readInk(c) { return c }
+func soft_(m, c) { return c }
 
 component chatLine(c) {
     let on = at == c.id; let ink = on ? .onAccent : .text; let dim = on ? .onAccent.fade(0.8) : .text2; let g = gist(c.last)
