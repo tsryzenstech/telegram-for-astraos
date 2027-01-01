@@ -36,7 +36,7 @@ component main_(sign, run) { stack { symbol(sign, 25).color(markInk()) }.size(58
 component chatLine(c) {
     let dim = .text2; let g = gist(c.last)
     row(gap: 13) {
-        stack { if storyBy(c.id) != none { ringed(storyBy(c.id), 50) } else { face(c.id, c.pic, c.name, c.tint, 56, c.kind) }; if c.kind == "person" and seen_[c.id]?.online == true { stack { gap() }.size(16, 16).round(8).background(#30d158).border(.window, 2.5).at(1, 1) } }.size(56, 56)
+        stack { if storyBy(c.id) != none { ringed(storyBy(c.id), 50) } else { face(c.id, c.pic, c.name, c.tint, 56, c.kind) }; if c.kind == "person" and not c.mine and seen_[c.id]?.online == true { stack { gap() }.size(16, 16).round(8).background(#30d158).border(.window, 2.5).at(1, 1) } }.size(56, 56)
         column(gap: 3) {
             row(gap: 6) { row(gap: 5) { if c.secret { symbol("lock-simple.fill", 14).color(#30a46c) } else if c.kind != "person" { symbol(c.forum ? "hash.bold" : c.kind == "group" ? "users-three.fill" : "megaphone-simple.fill", 14).color(dim) }; text(c.name, 16.5).weight(600).lines(1); if c.real { symbol("seal-check.fill", 14).color(mineMark()) }; gap() }.fillWidth(); if c.last?.me == true and not (c.last.kind in ["note", "call"]) and not c.mine { ticks(c.last.status, c.last.status > 2 ? mineMark() : .text2, 15) }; if c.time > 0 { text(shortTime(c.time), 13).color(c.unread > 0 and not c.muted ? mineMark() : .text2) } }
             row(gap: 6) {
@@ -186,7 +186,7 @@ component writeLine() { let on = rec != none; let typed_ = has or edit_ != none
 func laterAsk() { try board.ask("buzz", "heavy"); form = [kind: "ways"] }
 component waysSheet() { let go1 = { o in form = none; attach_ = false; send_(o) }; sheet(close: { form = none }, width: 340) { column(gap: 0, align: .fill) { let r = talk.row
     wayRow("bell-slash", "Send without a sound", { go1([quiet: true]) }); wayRow("clock", r.mine ? "Remind me…" : "Send later…", { let d = date(now() + 3600); form = [kind: "later", day: d.day != date(now()).day ? 1 : 0, hour: d.hour, minute: 0, run: { o in send_(o) }] })
-    if r.kind == "person" and not r.mine and not r.bot and not r.secret and seen_[r.id]?.last != none { wayRow("user-circle-check", "Send when this person is online", { go1([online: true]) }) } } } }
+    if r.kind == "person" and not r.mine and not r.bot and not r.secret and seen_[r.id]?.last != none and seen_[r.id]?.online != true { wayRow("user-circle-check", "Send when this person is online", { go1([online: true]) }) } } } }
 component wayRow(sign, name, run) { row(gap: 14) { symbol(sign, 22).color(.text2); text(name, 16).fillWidth() }.padding(8, 13).round(14).press(0.98).onTap { run() } }
 func micHeld(p) {
     if p.start == true { attach_ = false; slid_ = 0; record_(); if rec != none { rec.lock = false; try board.ask("buzz", "medium") }; return }
@@ -202,7 +202,7 @@ func attachOn() { stickers_ = none; attach_ = not attach_; if attach_ { spawn { 
 component attachBox() {  let l = [["image.fill", "Gallery", #007bfc, { addPics() }], ["camera.fill", "Camera", #ff2e74, { camera_("talk") }], ["map-pin.fill", "Location", #30a46c, { form = [kind: "place", name: "", text: "", lat: none, lon: none, link: "", hits: none, busy: false] }], ["user.fill", "Contact", #009de2, { form = [kind: "cards", find: "", picks: [], list: none]; spawn { let f = form; f.list = try ask("people") ?? [] } }],
     ["file.fill", "Document", #7f66ff, { addFiles() }], ["headphones.fill", "Audio", #fa6533, { let l = files.pick(kinds: ["mp3", "m4a", "ogg", "opus", "wav", "flac", "aac"], many: true, title: "Send files", from: files.folder("Music")); if l != none { add_(l) } }], ["chart-bar.fill", "Poll", #ffb02e, { form = [kind: "poll", name: "", options: [[v: ""], [v: ""]], many: false, open: true] }]]
     column(gap: 14, align: .fill) { let r = recent_; if not r.empty { scroll(across: true, bar: false) { row(gap: 6) { for f in r { let p = f.path; stack { if f.ext.lower() == "mp4" { stack { symbol("play.fill", 22).color(#ffffff) }.fill().background(#3a3a3c) } else { photo(p).fill() } }.size(84, 84).round(14).clip().id(p).press(0.94).onTap { attach_ = false; add_([p]) } } }.padding(14, 0) }.height(84) }
-    grid(columns: 4, gap: 16) { for x in l { let y = x; column(gap: 7, align: .center) { stack { symbol(y[0], 25).color(y[2]) }.size(54, 54).round(19).background(.field).press(0.9); text(y[1], 12.5).color(.text2).lines(1, fit: true) }.onTap { let f = y[3]; attach_ = false; f() } } }.padding(14, 0) }.padding(0, 18).round(28).background(.card).clip() }
+    grid(columns: 4, gap: 10) { for x in l { let y = x; column(gap: 7, align: .center) { stack { symbol(y[0], 25).color(y[2]) }.size(54, 54).round(19).background(.field).press(0.9); text(y[1], 12.5).color(.text2).lines(1, fit: true).align(.center).fillWidth() }.fillWidth().onTap { let f = y[3]; attach_ = false; f() } } }.padding(14, 0) }.padding(0, 18).round(28).background(.card).clip() }
 
 component pairing() { let s = net.state
     stack { stack { gap() }.fill().background(app.dark ? gradient(#10212e, #101014, kind: "slant") : gradient(#e1f1fc, #f7f7fa, kind: "slant"))

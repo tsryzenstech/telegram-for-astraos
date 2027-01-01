@@ -41,7 +41,7 @@ func places(f) {
 }
 // Pictures and films, large
 state film = Player(picture: "live:telegram")
-func look_(m) { let p = m.media.here == true ? m.media.path : file_(m); if p == none { return }; m.media.path = p; show_ = [m: m, path: p, name: m.me ? t("You") : (m.who), film: m.kind == "film", list: (panel != none and panel.what == "media" and panel.page == "media" and (panel.kept ?? []).some({ it.id == m.id }) ? panel.kept.reversed() : talk?.msgs ?? []).filter({ it.kind in ["photo", "film"] and it.media != none and it.gone != true })]; if voice_.path != "" { voice_.pause() }; if m.kind == "film" { film.load(p) } else { film.stop() } }
+func look_(m) { let p = m.media.here == true ? m.media.path : file_(m); if p == none { return }; m.media.path = p; show_ = [m: m, path: p, name: m.me ? t("You") : (m.who), film: m.kind == "film", list: (panel != none and panel.what == "media" and panel.page == "media" and (panel.kept ?? []).some({ it.id == m.id }) ? panel.kept.reversed() : talk?.msgs ?? []).filter({ it.kind in ["photo", "film"] and it.media != none and it.gone != true and (it.once != true or it.id == m.id) }).filter({ m.once != true or it.id == m.id })]; if voice_.path != "" { voice_.pause() }; if m.kind == "film" { film.load(p) } else { film.stop() } }
 func turn_(d) { let s = show_; let i = s.list.findIndex({ it.id == s.m?.id }); if i == none or i + d < 0 or i + d >= s.list.count { return }; look_(s.list[i + d]) }
 func unlook() { show_ = none; film.stop() }
 component bright(sign, name, run) { stack { symbol(sign, z(18)).color(#ffffff) }.size(36, 36).round(18).background(#ffffff22).press(0.9).tip(name).onTap { run() } }

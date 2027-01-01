@@ -23,9 +23,14 @@ the system itself, with **Bubble Motion**, its springs.
 ## What it does
 
 Chats, groups and channels with folders and the archive; text with its looks, photos, films, voice messages,
-files, stickers, polls, places and contacts; replies, reactions, forwarding, pinned messages, edits; search in
-a chat and everywhere on Telegram; Saved Messages; invitations; privacy, sessions and storage. The way in is a
-code for the phone, or a number with its code and password. Calls, secret chats and stories are only in
+round films, files, stickers and GIFs, polls, places and contacts; replies, reactions, forwarding, pinned messages, edits,
+translations, who has seen a message; messages for later, without a sound, or to be seen once; stories, to see, to answer and
+to post; secret chats, with the picture of their key; groups with topics, and comments below the posts of channels; buttons
+and commands of bots; search in a chat and everywhere on Telegram; Saved Messages; invitations; privacy, sessions and
+storage. The way in is a code for the phone, or a number with its code and password.
+
+Not in it: calls and video chats (TDLib carries only their beginning, not the voice), payments, mini apps of bots, and what
+Telegram keeps for its own apps. What is written in a secret chat stays on the device where that chat was begun, as in
 Telegram's own apps.
 
 ## The API key
@@ -41,10 +46,16 @@ A package without it asks for the two values at the first start.
 ## On phones
 
 On a phone with astraOS it is the same app with the same engine, laid out for a phone: one page after the other, a bar of
-glass below, large titles, back by the edge. Only `app/phone/src/frame.lyra` is different there; it stands in the place of
+glass below, large titles, back by the edge, a message pulled aside to answer it and held to choose it, a microphone to hold,
+a camera for photos, films, round films and stories. Only `app/phone/src/frame.lyra` is different there; it stands in the place of
 `app/src/frame.lyra`. One signs in with the number and the code, or with a code for the camera of another phone. While the app
 is closed it goes on listening for messages, if one does not switch that off in its settings; after a restart of the phone it
 has to be opened once.
+
+A phone has no ffmpeg, so the package for phones carries a small one (`app/phone/bin/android-aarch64/ffmpeg`), for voice
+messages, round films and the size of films. It is the one that
+[`engine/ffmpeg.sh` of WhatsApp (for astraOS)](https://github.com/tnuproject/whatsapp-for-astraos/blob/main/engine/ffmpeg.sh)
+builds, without a change; its licences are in the package.
 
 ## Building
 

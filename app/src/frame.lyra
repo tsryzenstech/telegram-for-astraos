@@ -26,7 +26,7 @@ component bubble(m, top, end, group, W) {
 component chatLine(c) {
     let on = at == c.id; let ink = on ? .onAccent : .text; let dim = on ? .onAccent.fade(0.8) : .text2; let g = gist(c.last)
     row(gap: 11) {
-        stack { face(c.id, c.pic, c.name, c.tint, 46, c.kind); if c.kind == "person" and seen_[c.id]?.online == true { stack { gap() }.size(13, 13).round(7).background(#30d158).border(on ? .accent : .window, 2.5).at(1, 1) } }.size(46, 46)
+        stack { face(c.id, c.pic, c.name, c.tint, 46, c.kind); if c.kind == "person" and not c.mine and seen_[c.id]?.online == true { stack { gap() }.size(13, 13).round(7).background(#30d158).border(on ? .accent : .window, 2.5).at(1, 1) } }.size(46, 46)
         column(gap: 2) {
             row(gap: 6) { row(gap: 4) { if c.secret { symbol("lock-simple.fill", 13).color(on ? ink : #30a46c) } else if c.kind != "person" { symbol(c.forum ? "hash.bold" : c.kind == "group" ? "users-three.fill" : "megaphone-simple.fill", 13).color(dim) }; text(c.name, 14).weight(600).lines(1).color(ink); if c.real { symbol("seal-check.fill", 13).color(on ? ink : .accent) }; gap() }.fillWidth(); if c.time > 0 { text(shortTime(c.time), 11.5).color(on ? dim : c.unread > 0 and not c.muted ? .accent : .text3).digits() } }
             row(gap: 5) {
