@@ -10,19 +10,18 @@ func written(s, tags_ = []) {
     if s.has("**") or s.has("__") or s.has("~~") or s.has("||") or s.has("`") { return try td("parseMarkdown", [text: f]) ?? f }
     return f
 }
-func toAnswer(w) { return w.reply == none or w.reply == "" ? none : w.replyIn != none and w.replyIn != w.chat ? ["@type": "inputMessageReplyToExternalMessage", chat_id: w.replyIn.number(), message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] : ["@type": "inputMessageReplyToMessage", message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] }
-func put(w, content) { return td("sendMessage", [chat_id: w.chat.number(), topic_id: none, reply_to: toAnswer(w), options: none, reply_markup: none, input_message_content: content]) }
+func toAnswer(w) { return w.story != none ? ["@type": "inputMessageReplyToStory", story_poster_chat_id: w.chat.number(), story_id: w.story] : w.reply == none or w.reply == "" ? none : w.replyIn != none and w.replyIn != w.chat ? ["@type": "inputMessageReplyToExternalMessage", chat_id: w.replyIn.number(), message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] : ["@type": "inputMessageReplyToMessage", message_id: w.reply.number(), checklist_task_id: 0, poll_option_id: ""] }
+func put(w, content) { return td("sendMessage", [chat_id: w.chat.number(), topic_id: topicArg(topicNow(w.chat)), reply_to: toAnswer(w), options: optsOf(w.opts), reply_markup: none, input_message_content: content]) }
 func local_(p) { return ["@type": "inputFileLocal", path: files.path(p)] }
 func fileOf(x, w) {
     let p = files.path(x.path); let k = fileKind(p.ext); let cap = written(x.text ?? "", w.mentions ?? []); let as_ = x.as ?? "auto"
-    if as_ == "auto" and k == "image" and p.ext != "gif" and (files.info(p)?.size ?? 0) < 10000000 { let a = try pictures.about(p); return ["@type": "inputMessagePhoto", photo: ["@type": "inputPhoto", photo: local_(p), thumbnail: none, video: none, added_sticker_file_ids: [], width: a?.w ?? 0, height: a?.h ?? 0], caption: cap, show_caption_above_media: false, self_destruct_type: none, has_spoiler: false] }
-    if as_ == "auto" and k == "video" { let a = film_(p); return ["@type": "inputMessageVideo", video: ["@type": "inputVideo", video: local_(p), thumbnail: none, cover: none, start_timestamp: 0, added_sticker_file_ids: [], duration: a[2], width: a[0], height: a[1], supports_streaming: true], caption: cap, show_caption_above_media: false, self_destruct_type: none, has_spoiler: false] }
+    if as_ == "auto" and k == "image" and p.ext != "gif" and (files.info(p)?.size ?? 0) < 10000000 { let a = try pictures.about(p); return ["@type": "inputMessagePhoto", photo: ["@type": "inputPhoto", photo: local_(p), thumbnail: none, video: none, added_sticker_file_ids: [], width: a?.w ?? 0, height: a?.h ?? 0], caption: cap, show_caption_above_media: false, self_destruct_type: w.once == true ? ["@type": "messageSelfDestructTypeImmediately"] : none, has_spoiler: false] }
+    if as_ == "note" { let to = files.path("app:made/" + uuid() + ".mp4"); try files.make(files.path("app:made")); let r = ffmpeg_(["-i", p, "-t", "60", "-vf", "crop='min(iw,ih)':'min(iw,ih)',scale=480:480,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "aac", "-b:a", "96k", "-ac", "1", "-movflags", "+faststart", to]); if r.code != 0 { throw t("This file could not be prepared") }; return ["@type": "inputMessageVideoNote", video_note: ["@type": "inputVideoNote", video_note: local_(to), thumbnail: none, duration: min(60, film_(to)[2]), length: 480], self_destruct_type: none] }
+    if as_ == "auto" and k == "video" { let a = film_(p); return ["@type": "inputMessageVideo", video: ["@type": "inputVideo", video: local_(p), thumbnail: none, cover: none, start_timestamp: 0, added_sticker_file_ids: [], duration: a[2], width: a[0], height: a[1], supports_streaming: true], caption: cap, show_caption_above_media: false, self_destruct_type: w.once == true ? ["@type": "messageSelfDestructTypeImmediately"] : none, has_spoiler: false] }
     if as_ == "auto" and p.ext == "gif" { let a = try pictures.about(p); return ["@type": "inputMessageAnimation", animation: ["@type": "inputAnimation", animation: local_(p), thumbnail: none, added_sticker_file_ids: [], duration: 0, width: a?.w ?? 0, height: a?.h ?? 0], caption: cap, show_caption_above_media: false, has_spoiler: false] }
     if as_ == "auto" and k == "audio" { return ["@type": "inputMessageAudio", audio: ["@type": "inputAudio", audio: local_(p), album_cover_thumbnail: none, duration: film_(p)[2], title: p.stem, performer: ""], caption: cap] }
     return ["@type": "inputMessageDocument", document: ["@type": "inputDocument", document: local_(p), thumbnail: none, disable_content_type_detection: as_ == "file"], caption: cap]
 }
-/// How wide, how high and how long a film is.
-func film_(p) { let r = try process.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", p]); let j = try (r?.out ?? "").json(); let s = at_(j?.streams, 0); return [s?.width ?? 0, s?.height ?? 0, round(str(j?.format?.duration ?? 0).number() ?? 0)] }
 
 func fits(c, which) {
     let k = kindOf(c)
@@ -33,16 +32,21 @@ func chatsOf(which, n) {
     let l = []; for k, c in rooms { if c.spots[list] != none and fits(c, which) { l.add(c) } }
     return l.sortedWith(l.map({ it.spots[list].n }), down: true).take(n).map({ rowOf(it) })
 }
+/// A part of what was said: in the whole chat, in one topic, or below one message.
+func page_(w, from, offset, n) {
+    let id = w.chat.number(); let k = w.topic
+    return msgs_(k == none or k.kind == "all" ? td("getChatHistory", [chat_id: id, from_message_id: from, offset: offset, limit: n, only_local: false]) : k.kind == "forum" ? td("getForumTopicHistory", [chat_id: id, forum_topic_id: k.id, from_message_id: from, offset: offset, limit: n]) : td("getMessageThreadHistory", [chat_id: id, message_id: k.id, from_message_id: from, offset: offset, limit: n]))
+}
 func history(w) {
     let id = w.chat.number(); let l = []; let n = w.limit ?? 50; var whole = false
-    if w.around != none { let r = msgs_(td("getChatHistory", [chat_id: id, from_message_id: w.around.number(), offset: -floor(n / 2), limit: n, only_local: false])); l.addAll(r) }
-    else if w.after != none { l.addAll(msgs_(td("getChatHistory", [chat_id: id, from_message_id: w.after, offset: 1 - n, limit: n, only_local: false])).filter({ it.id > w.after })) }
+    if w.around != none { l.addAll(page_(w, w.around.number(), -floor(n / 2), n)) }
+    else if w.after != none { l.addAll(page_(w, w.after, 1 - n, n).filter({ it.id > w.after })) }
     else {
         // TDLib gives as many as it has at hand, and more when it is asked again
         var from = w.before ?? 0
-        for i in 0..8 { let r = msgs_(td("getChatHistory", [chat_id: id, from_message_id: from, offset: 0, limit: n, only_local: false])).filter({ from == 0 or it.id < from }); if r.empty { whole = true; break }; l.addAll(r); from = r.last.id; if l.count >= n * 0.6 { break } }
+        for i in 0..8 { let r = page_(w, from, 0, n).filter({ from == 0 or it.id < from }); if r.empty { whole = true; break }; l.addAll(r); from = r.last.id; if l.count >= n * 0.6 { break } }
     }
-    let last = rooms[w.chat]?.last_message?.id ?? 0; let o = l.reversed()
+    let last = w.topic != none and w.topic.kind != "all" ? w.topic.upTo ?? 0 : rooms[w.chat]?.last_message?.id ?? 0; let o = l.reversed()
     return [messages: o.map({ msgOf(it) }), more: not whole, whole: whole, later: not o.empty and o.last.id < last and (w.around != none or w.after != none)]
 }
 func membersOf(c) {
@@ -55,7 +59,7 @@ func membersOf(c) {
 }
 func muteFor(w) { let c = room(w.chat); let n = c.notification_settings.copy(); n.use_default_mute_for = false; n.mute_for = w.till == 0 ? 0 : w.till < 0 ? 2147483647 : max(1, w.till - floor(now())); return td("setChatNotificationSettings", [chat_id: c.id, notification_settings: n]) }
 /// All that came is read, when one looks at it.
-func readNow(id) { let c = rooms[id]; if c == none { return }; if c.is_marked_as_unread { try td("toggleChatIsMarkedAsUnread", [chat_id: c.id, is_marked_as_unread: false]) }; if c.last_message != none and (c.unread_count > 0 or c.unread_mention_count > 0) { try td("viewMessages", [chat_id: c.id, message_ids: [c.last_message.id], source: ["@type": "messageSourceChatHistory"], force_read: true]); if c.unread_mention_count > 0 { try td("readAllChatMentions", [chat_id: c.id]) } } }
+func readNow(id) { let c = rooms[id]; if c == none { return }; let k = topicNow(id); if k != none and k.kind != "all" { let m = talk.msgs.last; if m != none { try td("viewMessages", [chat_id: c.id, message_ids: [m.n], source: ["@type": k.kind == "forum" ? "messageSourceForumTopicHistory" : "messageSourceMessageThreadHistory"], force_read: true]) }; return }; if c.is_marked_as_unread { try td("toggleChatIsMarkedAsUnread", [chat_id: c.id, is_marked_as_unread: false]) }; if c.last_message != none and (c.unread_count > 0 or c.unread_mention_count > 0) { try td("viewMessages", [chat_id: c.id, message_ids: [c.last_message.id], source: ["@type": "messageSourceChatHistory"], force_read: true]); if c.unread_mention_count > 0 { try td("readAllChatMentions", [chat_id: c.id]) } } }
 func peopleOf(ids) { return ids.map({ users[str(it)] }).filter({ it != none }).map({ personOf(it) }) }
 func withChat(o) { let r = rooms[o.chat]; let x = r == none ? none : rowOf(r); return o.merge([name: x?.name ?? "", pic: x?.pic ?? "", tint: x?.tint ?? 0]) }
 func stickerOf(s, liked = false) { let f = s.format["@type"] == "stickerFormatWebp" ? s.sticker : pic_(s.thumbnail) ?? s.sticker; let p = here_(f); if p == "" { want(f, 5) }; return [hash: str(s.sticker.id), send: s.sticker.id, w: s.width, h: s.height, emoji: s.emoji, fid: f.id, path: p, liked: liked] }
@@ -85,11 +89,11 @@ func ask(what, w = [:]) {
         "words" { let m = msg_(w.id); if (m?.full?.entities ?? []).empty { return m?.text ?? "" }; return (try td("getMarkdownText", [text: m.full]))?.text ?? m.text }
         "files" {
             let l = w.files.map({ fileOf(it, w) }); let row_ = { it["@type"] in ["inputMessagePhoto", "inputMessageVideo"] }
-            if l.count > 1 and l.all({ row_(it) }) { for part in l.chunks(10) { if part.count == 1 { put(w, part[0]) } else { td("sendMessageAlbum", [chat_id: w.chat.number(), topic_id: none, reply_to: toAnswer(w), options: none, input_message_contents: part]) } }; return none }
+            if l.count > 1 and w.once != true and l.all({ row_(it) }) { for part in l.chunks(10) { if part.count == 1 { put(w, part[0]) } else { td("sendMessageAlbum", [chat_id: w.chat.number(), topic_id: topicArg(topicNow(w.chat)), reply_to: toAnswer(w), options: optsOf(w.opts), input_message_contents: part]) } }; return none }
             for x in l { put(w, x) }; return none
         }
         "voice" {
-            let to = w.path.beforeLast(".") + ".ogg"; let r = process.run(["ffmpeg", "-y", "-v", "error", "-i", files.path(w.path), "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", files.path(to)])
+            let to = w.path.beforeLast(".") + ".ogg"; let r = ffmpeg_(["-i", files.path(w.path), "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", files.path(to)])
             if r.code != 0 { throw t("The voice message could not be prepared") }
             put(w, ["@type": "inputMessageVoiceNote", voice_note: ["@type": "inputVoiceNote", voice_note: local_(to), duration: max(1, round(w.secs)), waveform: unwave(w.wave)], caption: none, self_destruct_type: none]); return none
         }
@@ -101,6 +105,10 @@ func ask(what, w = [:]) {
             if w.pack != none { return td("getStickerSet", [set_id: w.pack]).stickers.map({ stickerOf(it) }) }
             let l = td("getFavoriteStickers").stickers.map({ stickerOf(it, true) }); let had = l.map({ it.hash }); return l + td("getRecentStickers", [is_attached: false]).stickers.map({ stickerOf(it) }).filter({ not (it.hash in had) })
         }
+        "pack" { return td("changeStickerSet", [set_id: w.id, is_installed: w.on, is_archived: false]) }
+        "keepgif" { return td("addSavedAnimation", [animation: ["@type": "inputFileId", id: w.fid]]) }
+        "hidestories" { return td("setChatActiveStoriesList", [chat_id: w.chat.number(), story_list: ["@type": "storyListArchive"]]) }
+        "topic" { let r = td("createForumTopic", [chat_id: w.chat.number(), name: w.name, is_name_implicit: false, icon: none]); return r.forum_topic_id }
         "packs" { return td("getInstalledStickerSets", [sticker_type: ["@type": "stickerTypeRegular"]]).sets.map({ [id: str(it.id), name: it.title] }) }
         "likesticker" { let f = ["@type": "inputFileId", id: w.hash.number()]; return td(w.on ? "addFavoriteSticker" : "removeFavoriteSticker", [sticker: f]) }
         "read" { readNow(w.chat); return none }
@@ -121,8 +129,8 @@ func ask(what, w = [:]) {
         "keep" { return ask("forward", [chat: w.chat, ids: w.ids, to: [self_]]) }
         "fetch" { let r = td("downloadFile", [file_id: w.fid, priority: 20, offset: 0, limit: 0, synchronous: true]); filed(r); return r.local.path }
         "stop" { return td("cancelDownloadFile", [file_id: w.fid, only_if_pending: false]) }
-        "draft" { return td("setChatDraftMessage", [chat_id: w.chat.number(), topic_id: none, draft_message: w.text.trim() == "" ? none : ["@type": "draftMessage", reply_to: none, date: 0, content: ["@type": "draftMessageContentText", text: words_(w.text), link_preview_options: none], effect_id: "0", suggested_post_info: none]]) }
-        "typing" { return td("sendChatAction", [chat_id: w.chat.number(), topic_id: none, business_connection_id: "", action: ["@type": not w.on ? "chatActionCancel" : w.voice == true ? "chatActionRecordingVoiceNote" : "chatActionTyping"]]) }
+        "draft" { return td("setChatDraftMessage", [chat_id: w.chat.number(), topic_id: topicArg(w.topic), draft_message: w.text.trim() == "" ? none : ["@type": "draftMessage", reply_to: none, date: 0, content: ["@type": "draftMessageContentText", text: words_(w.text), link_preview_options: none], effect_id: "0", suggested_post_info: none]]) }
+        "typing" { return td("sendChatAction", [chat_id: w.chat.number(), topic_id: topicArg(topicNow(w.chat)), business_connection_id: "", action: ["@type": not w.on ? "chatActionCancel" : w.voice == true ? "chatActionRecordingVoiceNote" : "chatActionTyping"]]) }
         "vote" { return td("setPollAnswer", [chat_id: w.chat.number(), message_id: w.id.number(), option_ids: w.picks]) }
         "votes" { let l = []; for i in 0..w.n { let r = td("getPollVoters", [chat_id: w.chat.number(), message_id: w.id.number(), option_id: i, offset: 0, limit: 50]); l.add((r.voters ?? []).map({ speaker(it.voter_id).name })) }; return l }
         "press" { let r = td("getCallbackQueryAnswer", [chat_id: w.chat.number(), message_id: w.id.number(), payload: ["@type": "callbackQueryPayloadData", data: w.data]]); if (r.url ?? "") != "" { board.ask("url", r.url) }; if (r.text ?? "") != "" { if r.show_alert { alert(r.text) } else { hint_(r.text) } }; return none }
@@ -181,7 +189,9 @@ func address(u) {
             "ChatInvite" { form = [kind: "join", link: r.invite_link, row: none, wrong: ""]; invited(form) }
             "Message" { let i = td("getMessageLinkInfo", [url: r.url]); if i.chat_id == 0 { throw t("This message cannot be seen from here") }; go_("chats"); go(str(i.chat_id), i.message == none ? none : str(i.message.id)) }
             "UserPhoneNumber" { let x = td("searchUserByPhoneNumber", [phone_number: r.phone_number, only_local: false]); go_("chats"); go(str(x.id)) }
-            "BotStart" { go_("chats"); go(ask("lookup", [name: r.bot_username])); words = "/start"; has = true }
+            "BotStart" { go_("chats"); go(ask("lookup", [name: r.bot_username])); if talk != none { talk.start = r.start_parameter ?? "" } }
+            "Story" { let id = ask("lookup", [name: r.story_poster_username]); seeStory([id, r.story_id]) }
+            "StickerSet" { let s = td("searchStickerSet", [name: r.sticker_set_name, ignore_cache: false]); packOf(str(s.id)) }
             else { if u.starts("tg://") { hint_(t("This works only in Telegram’s own app")) } else { board.ask("url", u) } }
         }
     } catch e { oops(e) } }

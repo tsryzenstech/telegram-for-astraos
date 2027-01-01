@@ -3,7 +3,7 @@ func about_(id) {
     let c = rowOf(room(id))
     let p = panel != none and panel.id == id ? panel : [id: id, kind: c.kind, page: "", row: c, p: none, g: none, kept: none, what: "media", find: "", wait: false]
     p.row = c; panel = p
-    try { if c.kind == "person" { p.p = ask("person", [id: id]) } else { p.g = ask("group", [chat: id]) } } catch e { if p.p == none and p.g == none { oops(e) } }
+    try { if c.kind == "person" { p.p = ask("person", [id: c.with != "" ? c.with : id]) } else { p.g = ask("group", [chat: id]) } } catch e { if p.p == none and p.g == none { oops(e) } }
     if p.kept == none { p.kept = (try ask("kept", [chat: id, kind: "media"])) ?? []; p.what = "media" }
 }
 func media_(what) { let p = panel; p.what = what; p.wait = true; let r = (try ask("kept", [chat: p.id, kind: what])) ?? []; if p.what == what { p.kept = r; p.wait = false } }
@@ -30,10 +30,12 @@ component aboutPerson(p) { let c = p.row; let x = p.p
         if x.about != "" { block_("About"); text(x.about, z(13.5)).padding(12, 2) }
         if x.phone != "" { line_("phone", x.phone, "", { clip.set(x.phone); hint_(t("Copied")) }) }
         handle_(x.handle)
+        if c.secret and (secretOf(rooms[c.id])?.key_hash ?? "") != "" { line_("key", "The key of this chat", "", { form = [kind: "key", key: secretOf(rooms[c.id]).key_hash, name: x.first] }) }
+        else if not c.secret and not c.bot { line_("lock-simple", "New secret chat", "", { newSecret(x.id) }) }
     }
     gap(4); common(p)
     if x != none and not x.shared.empty { block_(t(x.shared.count == 1 ? "One group in common" : "{} groups in common", x.shared.count)); for g in x.shared { let y = g; stack { someone(y, y.people > 0 ? t("{} members", few(y.people)) : "", 36, "group") }.id(y.id).onTap { go(y.id) } } }
-    gap(6); if x != none and not c.mine { line_("prohibit", x.blocked ? t("Unblock") : t("Block…"), "", { block_ask(x) }, true) }; line_("eraser", "Clear chat…", "", { clear_(c) }, true); line_("trash", "Delete chat…", "", { remove_(c) }, true)
+    gap(6); if x != none and not c.mine { line_("prohibit", x.blocked ? t("Unblock") : t("Block…"), "", { block_ask(x) }, true) }; line_("eraser", "Clear chat…", "", { clear_(c) }, true); if c.secret { line_("lock-simple-open", "End the secret chat…", "", { endSecret(c) }, true) } else { line_("trash", "Delete chat…", "", { remove_(c) }, true) }
 }
 func block_ask(x) { if x.blocked { order("block", [id: x.id, on: false]); x.blocked = false } else if confirm(t("Block “{}”?", x.name), "They cannot write to you any more. They are not told.", yes: "Block", red: true) { order("block", [id: x.id, on: true]); x.blocked = true } }
 

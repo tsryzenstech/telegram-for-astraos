@@ -27,12 +27,12 @@ func tickWords() {
     if peekAt > 0 and now() - peekAt > 0.6 { peekAt = 0; let s = words; if edit_ == none { spawn { let r = s.has(".") ? try ask("preview", [text: s]) : none; if r != none and r.url != off_ and words == s { peek_ = r } else if r == none { peek_ = none } } } }
 }
 func answers_() { return reply_ == none ? [:] : reply_.chat != talk.id ? [reply: reply_.id, replyIn: reply_.chat] : [reply: reply_.id] }
-func send_() {
+func send_(opts = none) {
     if talk == none or words.trim() == "" { return }
     if talk.later { again() }
     let s = words; let g = tags.filter({ s.has("@" + it.name) }); let id = talk.id
     if edit_ != none { let m = edit_; edit_ = none; words = kept_; kept_ = ""; has = words.trim() != ""; tags = []; order("edit", [chat: m.chat, id: m.id, text: s, mentions: g]); return }
-    let q = [chat: id, text: s, mentions: g].merge(answers_())
+    let q = [chat: id, text: s, mentions: g, opts: opts].merge(answers_())
     if off_ != "" and s.has(off_.after("://").before("/")) { q.bare = true }; off_ = ""
     words = ""; has = false; reply_ = none; tags = []; peek_ = none; peekAt = 0; callOut = none; typing_ = false; talk.row.draft = ""
     try { ask("send", q) } catch e { oops(e); if words == "" and talk?.id == id { words = s; has = true } }
@@ -43,8 +43,8 @@ func lastMine() { let l = talk.msgs.filter({ canEdit(it) and (it.text ?? "") != 
 func add_(l, as_ = "auto") { let k = l.filter({ files.exists(it) and files.info(it)?.dir != true }); if k.empty or talk == none { return }; form = [kind: "send", files: k.map({ [path: it, text: "", as: as_] }), text: words, at: 0, hd: false]; }
 func addPics() { let l = files.pick(kinds: ["jpg", "jpeg", "png", "webp", "gif", "heic", "avif", "bmp", "mp4", "mov", "mkv", "webm", "m4v", "avi"], many: true, title: "Photos and videos", from: files.folder("Pictures")); if l != none { add_(l) } }
 func addFiles() { let l = files.pick(many: true, title: "Send files", from: files.folder("Documents")); if l != none { add_(l, "file") } }
-func sendFiles(f) { let id = talk.id; let l = f.files; let s = f.text; for i, x in l { if i == 0 { x.text = s } }; let q = [chat: id, files: l, hd: f.hd, mentions: tags].merge(answers_()); form = none; if s == words { words = ""; has = false }; reply_ = none; tags = []; if talk.later { again() }; try { ask("files", q) } catch e { oops(e) } }
-func openStickers(id = "") { if stickers_ != none and id == pack_ { stickers_ = none; return }; pack_ = id; spawn { try { stickers_ = id == "" ? ask("stickers") : ask("stickers", [pack: id]); if packs_.empty { packs_ = ask("packs") } } catch e { oops(e) } } }
+func sendFiles(f, opts = none) { let id = talk.id; let l = f.files; let s = f.text; for i, x in l { if i == 0 { x.text = s } }; let q = [chat: id, files: l, hd: f.hd, once: f.once == true, opts: opts, mentions: tags].merge(answers_()); form = none; if s == words { words = ""; has = false }; reply_ = none; tags = []; if talk.later { again() }; try { ask("files", q) } catch e { oops(e) } }
+func openStickers(id = "") { if kind_ == "gifs" { if stickers_ != none { stickers_ = none; return }; if gifs_ == none { spawn { loadGifs() } }; stickers_ = []; return }; if stickers_ != none and id == pack_ { stickers_ = none; return }; pack_ = id; spawn { try { stickers_ = id == "" ? ask("stickers") : ask("stickers", [pack: id]); if packs_.empty { packs_ = ask("packs") } } catch e { oops(e) } } }
 // A voice message
 func record_() { if rec != none { return }; if voice_.path != "" { voice_.pause() }; let f = files.path("app:voice/" + uuid() + ".wav"); try { let r = sound.record(f); levels = []; all_ = []; rec = [h: r, file: f, at: now(), had: 0, secs: 0, held: false]; order("typing", [chat: talk.id, on: true, voice: true]) } catch e { oops(e) } }
 func hold_() { let r = rec; if r.held { r.h.pause(false); r.at = now(); r.held = false } else { r.had = r.secs; r.h.pause(); r.held = true } }
@@ -55,6 +55,9 @@ component strip(sign, title, sub, color, close, thumb = "") { row(gap: 11, align
 component writeBar() { let k = talk; let g = k.group; let row_ = k.row
     let say_ = { s in text(t(s), z(13)).color(.text2) }
     if row_.write == "join" { row { gap(); button(row_.kind == "channel" ? "Follow the channel" : "Join the group", style: .main) { order("enter", [chat: row_.id]) }; gap() }.height(54) }
+    else if row_.write == "waits" { row(gap: 9) { gap(); ring(none, 16); say_("This chat begins when the other device is online"); gap() }.height(54) }
+    else if row_.write == "closed" { row(gap: 9) { gap(); say_("This secret chat is over"); button("Delete…", style: .plain) { remove_(row_) }; gap() }.height(54) }
+    else if row_.bot and k.msgs.empty and k.whole or k.start != "" { row { gap(); button("Start", style: .main) { let p = k.start; k.start = ""; startBot(p) }; gap() }.height(58) }
     else if row_.write == "quiet" { row { gap(); button(row_.muted ? "Unmute" : "Mute", style: .plain, symbol: row_.muted ? "bell" : "bell-slash") { order("mute", [chat: row_.id, till: row_.muted ? 0 : -1]) }; gap() }.height(54) }
     else if row_.write == "admins" { row { gap(); say_("Only admins can write here"); gap() }.height(54) }
     else if row_.write == "off" { row { gap(); say_(row_.kind == "person" ? "This account is gone" : "You are not in it any more"); gap() }.height(54) }
@@ -62,41 +65,31 @@ component writeBar() { let k = talk; let g = k.group; let row_ = k.row
         if edit_ != none { strip("pencil-simple", t("Edit the message"), plainText(edit_), .accent, { edit_ = none; words = kept_; kept_ = ""; has = words.trim() != "" }) }
         else if reply_ != none { let r = reply_; strip("arrow-bend-up-left", r.me ? t("Reply to yourself") : t("Reply to {}", r.who), gist(r).text, r.me ? .accent : INKS[r.tint ?? 0], { reply_ = none }, r.media?.thumb ?? "") }
         if peek_ != none and peek_.url != none { strip("link-simple", peek_.title ?? peek_.url, peek_.text ?? peek_.url.after("://"), .accent, { off_ = peek_.url; peek_ = none }, peek_.thumb ?? "") }
-        if rec != none { row(gap: 12) { iconButton("trash", tip: "Discard") { drop_() }; stack { gap() }.size(10, 10).round(5).background(rec.held ? .text3 : .red); text(clockText(rec.secs), z(14)).weight(600).digits(); canvas(max(80, wide() - 270), 30) { let w = max(80, wide() - 270); let n = levels.count; for i, v in levels { let h = max(3, v * 28); rect(w - (n - i) * w / 60, 15 - h / 2, w / 60 - 2.4, h, rec.held ? .text3 : .accent, round: 1.4) } }.fillWidth(); iconButton(rec.held ? "microphone" : "pause", tip: rec.held ? "Continue" : "Pause") { hold_() }; stack { symbol("paper-plane-right.fill", z(17)).color(.onAccent) }.size(36, 36).round(18).background(.accent).press(0.9).tip("Send").onTap { sendVoice() } }.padding(14, 9).height(56).enter(.fade) }
-        else { row(gap: 8, align: .end) {
-            stack { symbol("plus", z(19)).color(.text2) }.size(36, 36).round(18).hover().press(0.9).tip("Add").menu { command("Photos and videos…", symbol: "image") { addPics() }; command("Document…", symbol: "file") { addFiles() }; command("Contact…", symbol: "user") { form = [kind: "cards", find: "", picks: [], list: none]; spawn { let f = form; f.list = try ask("people") ?? [] } }; command("Location…", symbol: "map-pin") { form = [kind: "place", name: "", text: "", lat: none, lon: none, link: "", hits: none, busy: false] }; command("Poll…", symbol: "chart-bar") { form = [kind: "poll", name: "", options: [[v: ""], [v: ""]], many: false, open: true] } }
-            row(gap: 4, align: .end) {
-                let field_ = composer($words, hint: "Message", lines: 8, size: set_.size, onChange: { v in changed(v) }, onEnter: { if callOut != none and not callable().empty { call_(callable()[callAt]) } else { send_() } }).id("words").focus(not phone_).padding(0, 8)
-                    .onDrop { s in dropped(s) }
-                let n = callOut == none ? 0 : callable().count
-                if n > 0 { field_.key("up") { callAt = (min(callAt, n - 1) + n - 1) % n }.key("down") { callAt = (min(callAt, n - 1) + 1) % n }.key("escape") { callOut = none } }
-                else if not has and edit_ == none { field_.key("up") { lastMine() } }
-                else if edit_ != none or reply_ != none { field_.key("escape") { if edit_ != none { edit_ = none; words = kept_; kept_ = ""; has = words.trim() != "" } else { reply_ = none } } }
-                else { field_ }
-                stack { symbol("smiley", z(20)).color(.text2) }.size(32, 36).tip("Emoji").press(0.9).onTap { win.focus("words"); emoji.type() }
-                stack { symbol(stickers_ != none ? "sticker.fill" : "sticker", z(20)).color(stickers_ != none ? .accent : .text2) }.size(32, 36).tip("Stickers").press(0.9).onTap { openStickers() }
-            }.padding(left: 14, right: 5).round(12).background(.field).fillWidth()
-            if has or edit_ != none { stack { symbol(edit_ != none ? "check.bold" : "paper-plane-right.fill", z(17)).color(.onAccent) }.size(36, 36).round(18).background(.accent).press(0.88).tip("Send").id("go").enter(.pop).onTap { send_() } }
-            else { stack { symbol("microphone", z(20)).color(.text2) }.size(36, 36).round(18).hover().press(0.9).tip("Voice message").id("mic").enter(.pop).onTap { record_() } }
-        }.padding(12, 9) }
+        if k.keys != none and keysOpen and not has and edit_ == none and rec == none { botKeys() }
+        if rec != none and rec.lock != false { recRow() }
+        else { writeLine() }
     } }
 func dropped(s) { let l = s.split(" ").map({ it.unurl() }).filter({ files.exists(it) }); if l.empty and files.exists(s) { add_([s]) } else { add_(l) } }
-component stickerBox() { column(gap: 8, align: .fill) {
-    scroll(across: true) { row(gap: 5) { packChip("", "Recent"); for p in packs_ { let x = p; packChip(x.id, x.name) } } }.height(26)
-    if stickers_.empty { column(gap: 8, align: .center) { gap(); symbol("sticker", z(40)).color(.text3); small("Stickers that you send are kept here."); gap() }.height(230) }
-    else { scroll { grid(min: 76, gap: 8) { for s in stickers_ { let x = s; stack { if x.path != "" { image(x.path).size(68, 68) } else { text(x.emoji, z(34)).color(.text2) }; if x.liked { symbol("heart.fill", z(12)).color(.text2).at(1, 1) } }.size(76, 76).round(8).hover().press(0.86).id(x.hash).onTap { stickers_ = none; order("sticker", [chat: talk.id, send: x.send, w: x.w, h: x.h, emoji: x.emoji].merge(answers_())); reply_ = none }.context { command(x.liked ? "Not a favourite any more" : "Favourite", symbol: "heart") { x.liked = not x.liked; order("likesticker", [hash: x.hash, on: x.liked]) } } } } }.height(230).id("pack" + pack_) } }.padding(14).width(360).round(12).glass(.panel).border(.line, 1).shadow(24, 10) }
+component stickerBox() { let h = phone_ ? 300 : 230; column(gap: 8, align: .fill) {
+    row(gap: 8) { segment([[id: "stickers", name: t("Stickers")], [id: "gifs", name: "GIF"]], kind_) { v in kind_ = v; if v == "gifs" { if gifs_ == none { spawn { loadGifs() } } } else { stickers_ = none; openStickers(pack_) } }.fillWidth(); if phone_ { iconButton("smiley", tip: "Emoji") { stickers_ = none; win.focus("words"); emoji.type() }; iconButton("x", tip: "Close") { stickers_ = none } } }
+    if kind_ == "gifs" { gifBox(h + 34) }
+    else {
+        scroll(across: true, bar: false) { row(gap: 5) { packChip("", "Recent"); for p in packs_ { let x = p; packChip(x.id, x.name) } } }.height(z(26))
+        if stickers_.empty { column(gap: 8, align: .center) { gap(); symbol("sticker", z(40)).color(.text3); small("Stickers that you send are kept here."); gap() }.height(h).fillWidth() }
+        else { scroll { grid(min: 76, gap: 8) { for s in stickers_ { let x = s; stack { if x.path != "" { image(x.path).size(68, 68) } else { text(x.emoji, z(34)).color(.text2) }; if x.liked { symbol("heart.fill", z(12)).color(.text2).at(1, 1) } }.size(76, 76).round(8).hover().press(0.86).id(x.hash).onTap { stickers_ = none; order("sticker", [chat: talk.id, send: x.send, w: x.w, h: x.h, emoji: x.emoji].merge(answers_())); reply_ = none }.context { command(x.liked ? "Not a favourite any more" : "Favourite", symbol: "heart") { x.liked = not x.liked; order("likesticker", [hash: x.hash, on: x.liked]) } } } } }.height(h).id("pack" + pack_) }
+    } }.padding(phone_ ? 10 : 14) }
 component packChip(id, name) { let on = pack_ == id; row { text(name, z(11.5)).weight(600).lines(1).color(on ? .onAccent : .text2) }.padding(9, 4).round(8).background(on ? .accent : .field).press(0.94).onTap { if not on { openStickers(id) } } }
 component callBox() { let l = callable(); column(gap: 1, align: .fill) { for i, p in l { let x = p; let on = i == min(callAt, l.count - 1); row(gap: 9) { face(x.id, x.pic, x.name, x.tint, 28); text(plain_(x.name), z(13)).weight(600).lines(1).color(on ? .onAccent : .text) }.padding(8, 5).round(7).background(on ? .accent : .clear).hover().onTap { call_(x) } } }.padding(6).width(250).round(10).glass(.panel).border(.line, 1).shadow(20, 8) }
 
 // The head of a chat
-func under(c) { let g = talk.group; if c.typing != none { return doing(c) }; if c.kind == "person" { return c.mine ? t("Notes to yourself") : c.id == "777000" ? t("Messages from Telegram itself") : c.bot ? t("Bot") : lastSeen(c.id) }; if c.kind == "channel" { return t("{} followers", few(c.people)) }; if c.people > 12 { return t("{} members", few(c.people)) }; if g != none { let l = g.people.map({ it.me ? t("You") : plain_(it.name).before(" ") }); return l.take(8).join(", ") + (l.count > 8 ? " …" : "") }; return "" }
+func under(c) { let g = talk.group; let k = talk.topic; if c.typing != none { return doing(c) }; if c.secret { return secretState(rooms[c.id]) == "Ready" ? t("Secret chat") + " · " + lastSeen(c.with) : t("Secret chat") }; if k != none and k.kind != "all" { return c.name }; if c.kind == "person" { return c.mine ? t("Notes to yourself") : c.id == "777000" ? t("Messages from Telegram itself") : c.bot ? t("Bot") : lastSeen(c.id) }; if c.kind == "channel" { return t("{} followers", few(c.people)) }; if c.people > 12 { return t("{} members", few(c.people)) }; if g != none { let l = g.people.map({ it.me ? t("You") : plain_(it.name).before(" ") }); return l.take(8).join(", ") + (l.count > 8 ? " …" : "") }; return "" }
 func export_(c) { let to = files.save(t("Telegram chat with {}", c.name).replace("/", "-") + ".txt"); if to != none { try { ask("export", [chat: c.id, path: files.path(to)]); hint_(t("The chat was saved")) } catch e { oops(e) } } }
 func hunt() { let s = seek; let q = s.text.trim(); if q.count < 2 { s.hits = []; return }; sleep(0.2); if seek != s or s.text.trim() != q { return }; let r = (try ask("search", [text: q, chat: talk.id])) ?? []; if seek == s and s.text.trim() == q { s.hits = r; s.i = 0; if not r.empty { jump(r[0].id) } } }
 func hit(d) { let s = seek; if s.hits.empty { return }; s.i = (s.i + d + s.hits.count) % s.hits.count; jump(s.hits[s.i].id) }
 
 component talk_() { let k = talk; let c = k.row; let group = c.kind == "group"; let W = bubbleW()
     column(gap: 0, align: .fill) {
-        head_(); divider()
+        head_(); if not phone_ { divider() }
         if seek != none { row(gap: 8) { search($seek.text, hint: "Search in this chat", onEnter: { hit(1) }) { v in seek.text = v; spawn { hunt() } }.focus().fillWidth(); small(seek.hits.empty ? (seek.text.trim().count > 1 ? t("No Results") : "") : (seek.i + 1) + "/" + seek.hits.count).digits(); iconButton("caret-up", tip: "Older") { hit(1) }; iconButton("caret-down", tip: "Newer") { hit(-1) }; iconButton("x", tip: "Close") { seek = none } }.padding(14, 0).height(46).key("escape") { seek = none }.enter(.fade); divider() }
         if not k.pins.empty and seek == none { let p = k.pins[0]; let g = gist(p); row(gap: 10) { symbol("push-pin.fill", z(14)).color(.accent); if g.symbol != "" { symbol(g.symbol, z(13)).color(.text2) }; text((p.me ? t("You") : plain_(p.who)) + ": " + g.text, z(12.5)).lines(1).color(.text).fillWidth(); if k.pins.count > 1 { small("+" + (k.pins.count - 1)) } }.padding(16, 0).height(38).hover().press(0.99).onTap { jump(p.id); if k.pins.count > 1 { k.pins = k.pins.drop(1) + [p] } }.context { command("Unpin", symbol: "push-pin-slash") { order("stick", [chat: p.chat, id: p.id, on: false]) } }; divider() }
         stack {
@@ -111,19 +104,20 @@ component talk_() { let k = talk; let c = k.row; let group = c.kind == "group"; 
                     if m.id == k.mark { row(gap: 10) { stack { divider() }.fillWidth(); text(t(k.marks == 1 ? "One new message" : "{} new messages", k.marks), z(12)).weight(600).color(.accent); stack { divider() }.fillWidth() }.padding(4, 9).id("mark") }
                     let top = day or was.kind == "note" or was.from != m.from or m.time - was.time > 300 or m.id == k.mark
                     let end = after == none or after.kind == "note" or after.from != m.from or after.time - m.time > 300 or not same(after.time, m.time) or after.id == k.mark
-                    bubble(m, top, end, group, W).id(m.id).enter(m.me ? .pop : .up).exit(.pop)
+                    bubble(m, top, end, group, W).id(m.id).enter(m.me ? .up : .fade).exit(.fade)
                     was = m }
                 if k.later { row { gap(); ring(none, 18); gap() }.height(38).id("newer").onShow { newer() } }
                 if c.typing != none { row(gap: 8) { row(gap: 7) { symbol(c.typingWhat == "voice" ? "microphone" : "dots-three", z(20)).color(.text2); if group { small(c.typing) } }.padding(12, 5).round(10).background(.card); gap() }.padding(top: 7).id("types").enter(.pop).exit(.fade) }
                 gap(10)
-            }.padding(18, 0) }.fill().id(k.turn)
-            if l_empty(k) { nothing(c.mine ? "bookmark-simple" : "chat-circle-dots", c.mine ? "Saved Messages" : "No messages yet", c.mine ? "Notes, links and files that only you see, on every device of yours." : c.write == "yes" ? "Write the first one." : "") }
+            }.padding(phone_ ? 10 : 18, 0) }.fill().id(k.turn)
+            if l_empty(k) { nothing(c.mine ? "bookmark-simple" : "chat-circle-dots", c.mine ? "Saved Messages" : "No messages yet", c.mine ? "Notes, links and files that only you see, on every device of yours." : c.secret ? "What is written here goes only between these two devices, and Telegram cannot read it." : c.write == "yes" ? "Write the first one." : "") }
             if not below or k.later { stack { stack { symbol("caret-down", z(18)).color(.text) }.size(38, 38).round(19).background(.card).border(.line, 1).shadow(14, 5); if fresh > 0 { count_(fresh).at(0.5, 0).offset(0, -9) } }.size(38, 38).at(1, 1).offset(-18, -14).press(0.9).enter(.pop).exit(.pop).onTap { bottom() } }
-            if stickers_ != none { stickerBox().at(1, 1).offset(-16, -8).enter(.pop).exit(.fade) }
+            if stickers_ != none and not phone_ { stack { stickerBox() }.width(360).round(12).glass(.panel).border(.line, 1).shadow(24, 10).at(1, 1).offset(-16, -8).enter(.pop).exit(.fade) }
+            if words.starts("/") and not slashes().empty { slashBox().at(0, 1).offset(phone_ ? 10 : 56, -6).enter(.pop).exit(.fade) }
             if callOut != none and not callable().empty { callBox().at(0, 1).offset(56, -6).enter(.pop).exit(.fade) }
         }.fill()
-        divider()
-        if picked != none { let l = chosen(); row(gap: 6) { iconButton("x", tip: "Cancel") { picked = none }; text(t(l.count == 1 ? "One message chosen" : "{} messages chosen", l.count), z(13)).weight(600).fillWidth(); iconButton("bookmark-simple", tip: "Keep in Saved Messages") { keepAll(l); picked = none }.disabled(l.empty); iconButton("copy", tip: "Copy") { copy_(l); picked = none }.disabled(l.empty); iconButton("download-simple", tip: "Save") { let f = l.filter({ it.media != none and it.kind != "sticker" }); if not f.empty { keep_(f) }; picked = none }.disabled(not l.some({ it.media != none and it.kind != "sticker" })); iconButton("trash", tip: "Delete") { erase_(l) }.disabled(l.empty); iconButton("arrow-bend-up-right", tip: "Forward") { forward(l) }.disabled(l.empty) }.padding(14, 0).height(56).key("escape") { picked = none } }
+        if not phone_ { divider() }
+        if picked != none and not phone_ { let l = chosen(); row(gap: 6) { iconButton("x", tip: "Cancel") { picked = none }; text(t(l.count == 1 ? "One message chosen" : "{} messages chosen", l.count), z(13)).weight(600).fillWidth(); iconButton("bookmark-simple", tip: "Keep in Saved Messages") { keepAll(l); picked = none }.disabled(l.empty); iconButton("copy", tip: "Copy") { copy_(l); picked = none }.disabled(l.empty); iconButton("download-simple", tip: "Save") { let f = l.filter({ it.media != none and it.kind != "sticker" }); if not f.empty { keep_(f) }; picked = none }.disabled(not l.some({ it.media != none and it.kind != "sticker" })); iconButton("trash", tip: "Delete") { erase_(l) }.disabled(l.empty); iconButton("arrow-bend-up-right", tip: "Forward") { forward(l) }.disabled(l.empty) }.padding(14, 0).height(56).key("escape") { picked = none } }
         else { writeBar() }
     }.fill().onDrop { s in dropped(s) }
 }

@@ -1,0 +1,108 @@
+// What not every chat has: topics and comments, secret chats, buttons of bots, messages for later, moving pictures.
+
+/// ffmpeg: on a phone it came with the app, on a computer it is the one of the system.
+func ffmpeg_(a) { return process.run([try app.program("ffmpeg") ?? "ffmpeg", "-y", "-v", "error"] + a) }
+/// How wide, how high and how long a film is.
+func film_(p) {
+    let s = (try process.run([try app.program("ffmpeg") ?? "ffmpeg", "-hide_banner", "-i", files.path(p)]))?.error ?? ""
+    let l = s.has("Duration: ") ? s.after("Duration: ").before(",").split(":").map({ it.trim().number() ?? 0 }) : []; var w = 0; var h = 0; var turn = false
+    for x in s.split("\n") { if w == 0 and x.has("Video: ") and not x.has("attached pic") { for y in x.split(" ") { let k = y.replace(",", "").split("x"); if w == 0 and k.count == 2 and (k[0].number() ?? 0) > 15 and (k[1].number() ?? 0) > 15 { w = k[0].number(); h = k[1].number() } } } else if x.has("rotation of ") { let d = abs(x.after("rotation of ").before(".").trim().number() ?? 0); if d == 90 or d == 270 { turn = true } } }
+    return [turn ? h : w, turn ? w : h, l.count == 3 ? max(1, round(l[0] * 3600 + l[1] * 60 + l[2])) : 0]
+}
+
+// Topics of a group, and the comments below what a channel says
+state topics_ = none              // the group whose topics are shown: id, row, list
+func forum(id) { let c = rooms[str(id)]; return c != none and c.type.supergroup_id != none and supers[str(c.type.supergroup_id)]?.is_forum == true }
+func topicArg(k) { return k == none or k.kind == "all" ? none : k.kind == "forum" ? ["@type": "messageTopicForum", forum_topic_id: k.id] : ["@type": "messageTopicThread", message_thread_id: k.id] }
+func topicNow(id) { return talk != none and talk.id == str(id) ? talk.topic : none }
+func inTopic(m) { let k = topicNow(m.chat_id); if k == none or k.kind == "all" { return true }; let t_ = m.topic_id; return k.kind == "forum" ? t_?.forum_topic_id == k.id : t_?.message_thread_id == k.id or m.id == k.id }
+let TINTS = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047]
+func topicOf(x) { let i = x.info; return [kind: "forum", id: i.forum_topic_id, name: i.name, general: i.is_general, closed: i.is_closed, hidden: i.is_hidden, colour: INKS[[7, 10, 4, 9, 1, 0][TINTS.index(i.icon.color) ?? 0]], unread: x.unread_count, called: x.unread_mention_count > 0, pinned: x.is_pinned, last: x.last_message == none ? none : msgOf(x.last_message, true), upTo: x.last_message?.id ?? 0, draft: x.draft_message?.content?.text?.text ?? "", time: x.last_message?.date ?? i.creation_date] }
+func showTopics(id) {
+    leave_draft(); at = id; talk = none; panel = none; let k = [id: id, row: rowOf(room(id)), list: topics_ != none and topics_.id == id ? topics_.list : none]; topics_ = k
+    spawn { try { let r = td("getForumTopics", [chat_id: id.number(), query: "", icon_custom_emoji_id: 0, exclude_open: false, exclude_closed: false, offset_date: 0, offset_message_id: 0, offset_forum_topic_id: 0, limit: 100]); k.list = r.topics.map({ topicOf(it) }).filter({ not it.hidden }); let p = k.list.filter({ it.pinned }); k.list = p + k.list.filter({ not it.pinned }) } catch e { oops(e); k.list = k.list ?? [] } }
+}
+func thread_(m) { spawn { try { let r = td("getMessageThread", [chat_id: m.chat.number(), message_id: m.n]); room(r.chat_id); go(str(r.chat_id), none, [kind: "thread", id: r.message_thread_id, name: t("Comments"), from: m.chat]) } catch e { oops(e) } } }
+component topicLine(k) { let g = gist(k.last); row(gap: 12) {
+    stack { if k.general { symbol("hash.bold", z(17)).color(#ffffff) } else { text(k.name.first.upper(), z(16)).weight(700).color(#ffffff) } }.size(z(38), z(38)).round(z(12)).background(k.general ? .text3 : k.colour)
+    column(gap: 2) { row(gap: 6) { text(k.name, z(14)).weight(600).lines(1).fillWidth(); if k.closed { symbol("lock-simple.fill", z(11)).color(.text3) }; text(shortTime(k.time), z(11.5)).color(.text3) }
+        row(gap: 6) { if k.draft != "" { text(t("Draft:"), z(12.5)).weight(600).color(.red); text(k.draft.replace("\n", " "), z(12.5)).lines(1).color(.text2).fillWidth() } else { text((k.last?.who ?? "") != "" and k.last.kind != "note" ? (k.last.me ? t("You") : k.last.who.before(" ")) + ": " + g.text : g.text, z(12.5)).lines(1).color(.text2).fillWidth() }; if k.pinned { symbol("push-pin.fill", z(11)).color(.text3) }; if k.called { count_("@") }; if k.unread > 0 { count_(k.unread) } } }.fillWidth()
+}.padding(10, z(7)).round(z(9)).hover().press(0.985).onTap { k.unread = 0; go(topics_.id, none, k) } }
+component topicsList() { let k = topics_
+    if k.list == none { stack { ring(none, 24) }.fill() }
+    else { scroll { column(gap: 1, align: .fill) { for x in k.list { let y = x; topicLine(y).id(y.id) }; if k.list.empty { gap(30); row { gap(); small("No topics yet"); gap() } } }.padding(left: 8, right: 8, top: 4, bottom: 8 + under_()) }.fill().id("topics" + k.id) } }
+component topicsMenu() { let id = topics_.id; command("Show as messages", symbol: "chats") { go(id, none, [kind: "all", id: 0, name: ""]) }; if may(rooms[id], "can_create_topics") { command("New topic…", symbol: "plus") { form = [kind: "topic", chat: id, name: ""] } }; command("Info", symbol: "info") { spawn { go(id, none, [kind: "all", id: 0, name: ""]); about_(id) } } }
+
+// Secret chats: from one device to one other, and nowhere else
+var secrets = [:]
+func secretOf(c) { return c?.type?.secret_chat_id != none ? secrets[str(c.type.secret_chat_id)] : none }
+func secretState(c) { let s = typ(secretOf(c)?.state) ?? ""; return s.after("secretChatState") }
+func newSecret(id) { spawn { try { let c = td("createNewSecretChat", [user_id: id.number()]); form = none; go_("chats"); go(str(c.id)) } catch e { oops(e) } } }
+func endSecret(c) { if confirm("End this secret chat?", "What is in it goes from both devices.", yes: "End it", red: true) { try { td("closeSecretChat", [secret_chat_id: rooms[c.id].type.secret_chat_id]); try td("deleteChatHistory", [chat_id: c.id.number(), remove_from_chat_list: true, revoke: true]); if at == c.id { shut() } } catch e { oops(e) } } }
+/// The key as a picture: 12 by 12 small squares of four colours. Both see the same one if nobody is in between.
+func bytes_(s) { let o = []; var v = 0; var n = 0; for c in s.letters() { let k = B64.index(c); if k == none { break }; v = v * 64 + k; n += 6; if n >= 8 { let p = P2[n - 8]; o.add(floor(v / p)); v = v % p; n -= 8 } }; return o }
+component keyPicture(h, w) { canvas(w, w) { let b = bytes_(h); let d = w / 12; for i in 0..144 { let x = b[floor(i / 4)]; if x != none { let c = floor(x / [1, 4, 16, 64][i % 4]) % 4; rect(i % 12 * d, floor(i / 12) * d, d + 0.4, d + 0.4, [#ffffff, #d5e6f3, #2d5775, #2f99c9][c]) } } } }
+
+// What a bot offers instead of letters
+state keysOpen = true
+func boardOf(c) { let k = c?.keyboard; return typ(k) == "replyMarkupShowKeyboard" ? k : none }
+func loadKeys(id) { let c = rooms[id]; if c == none or c.keyboard != none or (c.reply_markup_message_id ?? 0) == 0 { return }; let m = try td("getMessage", [chat_id: c.id, message_id: c.reply_markup_message_id]); if m != none { c.keyboard = m.reply_markup; if talk?.id == id { talk.keys = boardOf(c); keysOpen = true } } }
+component botKeys() { let k = talk.keys; column(gap: 5, align: .fill) { for r in k.rows { row(gap: 5) { for b in r { let x = b; row(spread: .center) { text(x.text, z(13)).weight(550).lines(2).align(.center) }.minHeight(z(36)).padding(8, 5).round(z(10)).background(.card).border(.line, 1).fillWidth().press(0.96).onTap { botKey(x) } } } } }.padding(10, 7).enter(.up).exit(.down) }
+func botKey(x) { let k = typ(x.type).after("keyboardButtonType"); let id = talk.id
+    if k == "Text" { order("send", [chat: id, text: x.text]) }
+    else if k == "RequestPhoneNumber" { if confirm(t("Give your number to {}?", talk.row.name), "", yes: "Give it") { order("cards", [chat: id, ids: [me()]]) } }
+    else if k == "RequestLocation" { form = [kind: "place", name: "", text: "", lat: none, lon: none, link: "", hits: none, busy: false] }
+    else if k == "RequestPoll" { form = [kind: "poll", name: "", options: [[v: ""], [v: ""]], many: false, open: true] }
+    else { hint_(t("This works only in Telegram’s own app")); return }
+    if talk?.keys?.one_time == true { keysOpen = false } }
+func startBot(param = "") { let k = talk; if k == none { return }; spawn { try { td("sendBotStartMessage", [bot_user_id: k.id.number(), chat_id: k.id.number(), parameter: param]) } catch e { oops(e) } } }
+/// “/”: what this bot understands.
+func slashes() { if talk?.orders == none or not words.starts("/") or words.has(" ") { return [] }; let q = words.slice(1).lower(); return talk.orders.filter({ it.command.starts(q) }).take(7) }
+component slashBox() { column(gap: 1, align: .fill) { for c in slashes() { let x = c; row(gap: 9) { text("/" + x.command, z(13)).weight(600).color(.accent); text(x.description, z(12.5)).color(.text2).lines(1).fillWidth() }.padding(10, z(7)).round(8).hover().press(0.98).onTap { words = ""; has = false; order("send", [chat: talk.id, text: "/" + x.command]) } } }.padding(6).width(phone_ ? win.width - 20 : 400).round(12).glass(.panel).border(.line, 1).shadow(20, 8) }
+
+// Later, or without a sound
+func optsOf(o) { return o == none ? none : ["@type": "messageSendOptions", disable_notification: o.quiet == true, from_background: false, protect_content: false, allow_paid_broadcast: false, paid_message_star_count: 0, update_order_of_installed_sticker_sets: false, scheduling_state: o.online == true ? ["@type": "messageSchedulingStateSendWhenOnline"] : o.at != none ? ["@type": "messageSchedulingStateSendAtDate", send_date: floor(o.at), repeat_period: 0] : none, effect_id: 0, sending_id: 0, only_preview: false] }
+component sendMenu(run) { let r = talk.row; command("Send without a sound", symbol: "bell-slash") { run([quiet: true]) }; command(r.mine ? "Remind me…" : "Send later…", symbol: "clock") { let d = date(now() + 3600); form = [kind: "later", day: 0, hour: d.hour, minute: 0, next: d.day != date(now()).day, run: run]; if form.next { form.day = 1 } }; if r.kind == "person" and not r.mine and not r.bot and not r.secret and seen_[r.id]?.last != none { command("Send when this person is online", symbol: "user-circle-check") { run([online: true]) } } }
+func laterAt(f) { let d = date(now() + f.day * 86400); return now() + f.day * 86400 - (d.hour * 3600 + d.minute * 60 + d.second) + f.hour * 3600 + f.minute * 60 }
+component turner(v, top, step, set) { column(gap: 2, align: .center) { iconButton("caret-up", tip: "Later") { set((v + step) % top) }; text(v.pad(2), z(28)).weight(650).digits(); iconButton("caret-down", tip: "Earlier") { set((v + top - step) % top) } }.width(70) }
+component laterSheet(f) { let at1 = laterAt(f); sheet(close: { form = none }, width: 380) { heading(talk.row.mine ? "Remind me" : "Send later")
+    scroll(across: true, bar: false) { row(gap: 7) { for i in 0..30 { let n = i; let on = f.day == n; row { text(n == 0 ? t("Today") : n == 1 ? t("Tomorrow") : when(now() + n * 86400, as: "E d MMM"), z(12.5)).weight(600).color(on ? .onAccent : .text).lines(1) }.padding(z(12), z(7)).round(z(10)).background(on ? .accent : .field).press(0.95).onTap { f.day = n } } } }.height(z(34))
+    row(gap: 4) { gap(); turner(f.hour, 24, 1, { v in f.hour = v }); text(":", z(26)).weight(650); turner(f.minute, 60, 5, { v in f.minute = v }); gap() }
+    small(at1 > now() + 20 ? when(at1, as: "EEEE d MMMM, HH:mm") : t("This moment is already over"))
+    askRow(f, "Set", { let r = f.run; form = none; r([at: at1]); hint_(t("It is sent {}", when(at1, as: "EEEE d MMMM, HH:mm"))) }, at1 <= now() + 20) } }
+func showLater() { form = [kind: "waiting", chat: talk.id, list: none]; let f = form; spawn { loadLater(f) } }
+func loadLater(f) { try { f.list = msgs_(td("getChatScheduledMessages", [chat_id: f.chat.number()])).map({ msgOf(it).merge([due: it.scheduling_state?.send_date]) }).reversed() } catch e { oops(e); f.list = [] } }
+component waitingSheet(f) { sheet(close: { form = none }, width: 400) { heading("Scheduled messages")
+    if f.list == none { row { gap(); ring(none, 24); gap() }.height(90) } else if f.list.empty { small("Nothing waits here any more.") } else { scroll { column(gap: 7, align: .fill) { for m in f.list { let x = m; let g = gist(x); row(gap: 10) { column(gap: 2) { text(x.due != none ? when(x.due, as: "EEEE d MMMM, HH:mm") : t("When this person is online"), z(11.5)).weight(600).color(.accent); row(gap: 5) { if g.symbol != "" { symbol(g.symbol, z(13)).color(.text2) }; text(g.text, z(13.5)).lines(3) } }.fillWidth()
+        iconButton("paper-plane-right", tip: "Send now") { spawn { try { td("editMessageSchedulingState", [chat_id: f.chat.number(), message_id: x.n, scheduling_state: none]); f.list = f.list.filter({ it.id != x.id }) } catch e { oops(e) } } }; iconButton("trash", tip: "Delete") { spawn { try { td("deleteMessages", [chat_id: f.chat.number(), message_ids: [x.n], revoke: true]); f.list = f.list.filter({ it.id != x.id }) } catch e { oops(e) } } } }.padding(12, 9).round(z(11)).background(.field).id(x.id) } } }.height(min(360, 40 + f.list.count * 74)) }
+    row { gap(); button("Done", style: .main) { form = none } } } }
+
+// Who has seen a message
+func seenBy(m) { form = [kind: "seen", name: t("Who has seen it"), list: none]; let f = form; spawn { try {
+    if talk.row.kind == "person" { let r = td("getMessageReadDate", [chat_id: m.chat.number(), message_id: m.n]); let k = typ(r).after("messageReadDate"); f.list = []; f.words = k == "Read" ? t("Read {}", fullTime(r.read_date)) : k == "Unread" ? t("Not read yet") : k == "TooOld" ? t("This is too long ago") : t("This person does not show when they read") }
+    else { f.list = td("getMessageViewers", [chat_id: m.chat.number(), message_id: m.n]).viewers.map({ speaker([user_id: it.user_id]).merge([time: it.view_date]) }) } } catch e { f.list = []; f.words = str(e) } } }
+component seenSheet(f) { sheet(close: { form = none }, width: 340) { heading(f.name); if f.list == none { row { gap(); ring(none, 24); gap() }.height(80) } else if (f.words ?? "") != "" { text(f.words, z(13.5)) } else if f.list.empty { small("Nobody has seen it yet") } else { scroll { column(gap: 1, align: .fill) { for p in f.list { let x = p; row(gap: 11) { face(x.id, x.pic, x.name, x.tint, z(34)); column(gap: 0) { text(x.name, z(13.5)).weight(600).lines(1); if (x.time ?? 0) > 0 { small(fullTime(x.time)) } }.fillWidth(); if (x.sign ?? "") != "" { text(x.sign, z(18)) } }.padding(6, 6).round(8).hover().onTap { if watch != none { unwatch() }; form = none; go_("chats"); go(x.id) } } } }.height(min(360, 20 + f.list.count * z(48))) }; row { gap(); button("Done", style: .main) { form = none } } } }
+
+/// The same in one's own language, below.
+func inMine(m) { if m.trans != none { m.trans = none; return }; m.trans = "…"; spawn { try { m.trans = td("translateMessageText", [chat_id: m.chat.number(), message_id: m.n, to_language_code: app.lang, tone: ""]).text } catch e { m.trans = none; oops(e) } } }
+component transRow(m, c, W) { column(gap: 3) { row(gap: 5) { symbol("translate", z(12)).color(c.fade(0.65)); text("Translation", z(10.5)).weight(600).color(c.fade(0.65)) }; text(m.trans, set_.size).color(c) }.padding(top: 5).enter(.fade) }
+
+// Moving pictures
+state gifs_ = none; state gifText = ""; var gifAt = 0; var gifBot = 0
+state kind_ = "stickers"          // what the box of stickers shows
+func gifOf(a, more = [:]) { let p = pic_(a.thumbnail); let h = here_(p); if p != none and h == "" { want(p, 8) }; return [fid: a.animation.id, tfid: p?.id, w: a.width, h: a.height, secs: a.duration, thumb: h].merge(more) }
+func loadGifs() { let q = gifText.trim(); gifAt += 1; let n = gifAt; sleep(q == "" ? 0 : 0.35); if n != gifAt { return }
+    try {
+        if q == "" { gifs_ = td("getSavedAnimations").animations.map({ gifOf(it) }); return }
+        if gifBot == 0 { let o = td("getOption", [name: "animation_search_bot_username"]); gifBot = td("searchPublicChat", [username: o.value ?? "gif"]).id }
+        let r = td("getInlineQueryResults", [bot_user_id: gifBot, chat_id: talk.id.number(), user_location: none, query: q, offset: ""]); if n == gifAt { gifs_ = r.results.filter({ typ(it) == "inlineQueryResultAnimation" }).map({ gifOf(it.animation, [query: r.inline_query_id, result: it.id]) }) }
+    } catch e { oops(e); gifs_ = gifs_ ?? [] } }
+func sendGif(g) { let id = talk.id; let w = [chat: id].merge(answers_()); reply_ = none; stickers_ = none; spawn { try { if g.query != none { td("sendInlineQueryResultMessage", [chat_id: id.number(), topic_id: topicArg(topicNow(id)), reply_to: toAnswer(w), options: none, query_id: g.query, result_id: g.result, hide_via_bot: true]) } else { put(w, ["@type": "inputMessageAnimation", animation: ["@type": "inputAnimation", animation: ["@type": "inputFileId", id: g.fid], thumbnail: none, added_sticker_file_ids: [], duration: g.secs, width: g.w, height: g.h], caption: none, show_caption_above_media: false, has_spoiler: false]) } } catch e { oops(e) } } }
+component gifBox(h) { column(gap: 8, align: .fill) { search($gifText, hint: "Search GIFs") { v in gifText = v; spawn { loadGifs() } }
+    if gifs_ == none { stack { ring(none, 24) }.height(h - 46).fillWidth() } else if gifs_.empty { column(gap: 8, align: .center) { gap(); symbol("gif", z(40)).color(.text3); small(gifText.trim() == "" ? "GIFs that you keep are here. Look for others above." : "No Results"); gap() }.height(h - 46).fillWidth() }
+    else { scroll { grid(min: z(92), gap: 5) { for g in gifs_ { let x = g; stack { if x.thumb != "" { photo(x.thumb).fill() } else { symbol("gif", z(24)).color(.text3) } }.height(z(78)).fillWidth().round(9).clip().background(.field).press(0.95).id(x.fid).onTap { sendGif(x) }.context { if x.query != none { command("Keep", symbol: "heart") { order("keepgif", [fid: x.fid]); hint_(t("Kept")) } } } } } }.height(h - 46) } } }
+
+/// The set that a sticker comes from.
+func packOf(id) { if (id ?? "0") == "0" { return }; form = [kind: "pack", p: none]; let f = form; spawn { try { let s = td("getStickerSet", [set_id: id]); f.p = [id: str(s.id), name: s.title, mine: s.is_installed, list: s.stickers.take(40).map({ stickerOf(it) })]; stickers2 = f.p.list } catch e { oops(e); form = none } } }
+var stickers2 = none
+component packSheet(f) { let p = f.p; sheet(close: { form = none }, width: 400) { if p == none { row { gap(); ring(none, 24); gap() }.height(150) } else { heading(p.name); scroll { grid(min: z(64), gap: 6) { for s in p.list { let x = s; stack { if x.path != "" { image(x.path).size(z(58), z(58)) } else { text(x.emoji, z(28)).color(.text2) } }.size(z(64), z(64)) } } }.height(270); askRow(f, p.mine ? "Remove" : "Add", { form = none; packs_ = []; order("pack", [id: p.id, on: not p.mine]); hint_(t(p.mine ? "Removed" : "Added to your stickers")) }, false, p.mine) } } }

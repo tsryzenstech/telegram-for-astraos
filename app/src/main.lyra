@@ -39,6 +39,7 @@ every 0.25 {
     if rec != none and not rec.held { let v = sound.level(rec.file); levels.add(v); all_.add(v); if levels.count > 60 { levels.shift() }; rec.secs = rec.had + now() - rec.at }
     if lit != "" and now() - litAt > 1.6 { lit = "" }
     if later_ != none and inside() { let u = later_; later_ = none; address(u) }
+    if topicAt > 0 and now() > topicAt { topicAt = 0; if topics_ != none and talk == none { showTopics(topics_.id) } }
     tidyActs(); tickWords()
 }
 
@@ -65,7 +66,8 @@ func loadPeople() { try { people_ = ask("people") } catch e { oops(e); people_ =
 func came(m) {
     let c = rooms[str(m.chat_id)]; let k = talk; let here = k != none and k.id == str(m.chat_id)
     if c != none and m.sender_id.user_id != none { c.acts.remove(str(m.sender_id.user_id)); c.row = none }
-    if here { take(msgOf(m)); if front and below and tab == "chats" and not m.is_outgoing { spawn { readNow(k.id) } } }
+    if m.scheduling_state != none { return }
+    if here and inTopic(m) { take(msgOf(m)); if front and below and tab == "chats" and not m.is_outgoing { spawn { readNow(k.id) } } }
     if m.is_outgoing or c == none or m.date < now() - 90 or muteLeft(c) > 0 or not set_.tell or here and front and tab == "chats" { return }
     if c.spots.count == 0 { return }
     let r = rowOf(c); let o = msgOf(m, true); let id = r.id; let g = gist(o)
@@ -73,5 +75,5 @@ func came(m) {
     notify(r.name, s, symbol: "paper-plane-tilt.fill", image: faces[id] ?? r.pic, quiet: not set_.sound, buttons: ["Mark as read": { order("read", [chat: id]) }]) { open("main"); go_("chats"); go(id) }
 }
 /// One of ours has arrived over there and got its real number.
-func swap_(old, m) { let c = rooms[str(m.chat_id)]; if c != none { c.row = none; stale = true }; let k = talk; if k == none or k.id != str(m.chat_id) { return }; let i = k.msgs.findIndex({ it.n == old }); let o = msgOf(m); if i != none { k.msgs[i] = o } else if not k.msgs.some({ it.n == m.id }) { take(o) } }
+func swap_(old, m) { let c = rooms[str(m.chat_id)]; if c != none { c.row = none; stale = true }; let k = talk; if k == none or k.id != str(m.chat_id) { return }; let i = k.msgs.findIndex({ it.n == old }); let o = msgOf(m); if i != none { k.msgs[i] = o } else if not k.msgs.some({ it.n == m.id }) { if inTopic(m) { take(o) } } }
 func readUpTo(id, n) { if talk != none and talk.id == id { for m in talk.msgs { if m.me and m.status in [1, 2] and m.n <= n { m.status = 3 } } } }

@@ -14,8 +14,10 @@ component chatMenu(c) {
     command(c.pinned ? "Unpin" : "Pin", symbol: c.pinned ? "push-pin-slash" : "push-pin") { order("pin", [chat: c.id, list: filter.starts("f") ? filter : c.archived ? "archive" : "main", on: not c.pinned]) }
     if c.muted { command("Unmute", symbol: "bell") { order("mute", [chat: c.id, till: 0]) } } else if not c.mine { submenu("Mute", symbol: "bell-slash") { command(t("For {}", span(3600))) { order("mute", [chat: c.id, till: floor(now()) + 3600]) }; command(t("For {}", span(28800))) { order("mute", [chat: c.id, till: floor(now()) + 28800]) }; command(t("For {}", span(604800))) { order("mute", [chat: c.id, till: floor(now()) + 604800]) }; command("Always") { order("mute", [chat: c.id, till: -1]) } } }
     if not c.mine { command(c.archived ? "Unarchive" : "Archive", symbol: "archive") { order("archive", [chat: c.id, on: not c.archived]); if at == c.id and not c.archived { shut() } } }
+    if c.kind == "person" and not c.mine and not c.bot and not c.secret { command("New secret chat", symbol: "lock-simple") { newSecret(c.id) } }
     line()
-    if c.kind == "channel" { if c.write in ["quiet", "yes"] { command("Unfollow…", symbol: "user-minus", red: true) { leave_(c) } } else { command("Remove from the list", symbol: "x", red: true) { drop1(c) } } }
+    if c.secret { command("End the secret chat…", symbol: "lock-simple-open", red: true) { endSecret(c) } }
+    else if c.kind == "channel" { if c.write in ["quiet", "yes"] { command("Unfollow…", symbol: "user-minus", red: true) { leave_(c) } } else { command("Remove from the list", symbol: "x", red: true) { drop1(c) } } }
     else { command("Clear chat…", symbol: "eraser", red: true) { clear_(c) }; if c.kind == "group" and not c.away { command("Leave group…", symbol: "sign-out", red: true) { leave_(c) } } else { command("Delete chat…", symbol: "trash", red: true) { remove_(c) } } }
 }
 func drop1(c) { if at == c.id { shut() }; order("remove", [chat: c.id]) }

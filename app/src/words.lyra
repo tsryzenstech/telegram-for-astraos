@@ -1,7 +1,7 @@
 // Words for things: what a message is, when it was, and who somebody is.
 let INKS = [#e5484d, #e54666, #d6409f, #ab4aba, #8e4ec6, #6e56cf, #3e63dd, #0090ff, #12a594, #30a46c, #f76b15, #ad7f58]
-let SIGNS = [photo: "image", film: "video-camera", voice: "microphone", sound: "music-note", file: "file", sticker: "sticker", person: "user", place: "map-pin", poll: "chart-bar", event: "calendar-blank", invite: "users-three", call: "phone", other: "question", waits: "clock", gone: "prohibit"]
-let NAMES_ = [photo: "Photo", film: "Video", voice: "Voice message", sound: "Audio", file: "Document", sticker: "Sticker", person: "Contact", place: "Location", poll: "Poll", event: "Event", invite: "Group invitation", call: "Call", other: "This can be seen only in Telegram’s own app", waits: "This could be seen only for a while", gone: "This message was deleted"]
+let SIGNS = [photo: "image", film: "video-camera", voice: "microphone", sound: "music-note", file: "file", sticker: "sticker", person: "user", place: "map-pin", poll: "chart-bar", event: "calendar-blank", invite: "users-three", story: "circle-dashed", call: "phone", other: "question", waits: "clock", gone: "prohibit"]
+let NAMES_ = [photo: "Photo", film: "Video", voice: "Voice message", sound: "Audio", file: "Document", sticker: "Sticker", person: "Contact", place: "Location", poll: "Poll", event: "Event", invite: "Group invitation", story: "Story", call: "Call", other: "This can be seen only in Telegram’s own app", waits: "This could be seen only for a while", gone: "This message was deleted"]
 
 /// How long something lasts, in words.
 func span(n) {

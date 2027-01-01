@@ -9,46 +9,51 @@ state below = true                 // the end of the list is in sight
 state fresh = 0                    // how many came while one read further up
 state voice_ = Player(picture: ""); state playing = ""
 
-func go(id, near = none) {
+func go(id, near = none, topic = none) {
     if id == "" { return }
-    if talk != none and talk.id == id and at == id { if near != none { jump(near) }; return }
+    if talk != none and talk.id == id and at == id and (topic == none or talk.topic?.id == topic.id) { if near != none { jump(near) }; return }
+    if topic == none and near == none and forum(id) { showTopics(id); return }
+    if topics_ != none and topics_.id != id { topics_ = none }
     leave_draft(); at = id; let mine = id
     try {
-        let row = ask("chat", [chat: id]); let was_ = talk
-        let r = near == none ? ask("messages", [chat: id, limit: 60]) : ask("messages", [chat: id, limit: 60, around: near])
+        let row = ask("chat", [chat: id]); let was_ = talk; if topic != none and topic.kind != "all" and row.write == "join" { row.write = "yes" }
+        let r = near == none ? ask("messages", [chat: id, limit: 60, topic: topic]) : ask("messages", [chat: id, limit: 60, around: near, topic: topic])
         if at != mine { return }
-        var first = none; let n = row.unread
+        var first = none; let n = topic == none or topic.kind == "all" ? row.unread : topic.unread ?? 0
         if near == none and n > 0 { let l = r.messages.filter({ not it.me and it.kind != "note" }); if l.count > 0 { first = l[max(0, l.count - n)].id } }
         if was_ != none and not demo { let o = was_.id.number(); spawn { try td("closeChat", [chat_id: o]) } }; spawn { try td("openChat", [chat_id: id.number()]) }
-        talk = [id: id, row: row, msgs: r.messages, more: r.more, later: r.later, whole: r.whole, mark: first, marks: n, pins: [], group: none, busy: false, turn: uuid()]
-        words = row.draft; has = words.trim() != ""; reply_ = none; edit_ = none; tags = []; peek_ = none; picked = none; seek = none; hover_ = ""; tapping = ""; below = true; fresh = 0; aim = near ?? ""
+        if talk != none and talk.id != id { stickers_ = none }
+        talk = [id: id, row: row, topic: topic, keys: boardOf(rooms[id]), orders: none, start: "", msgs: r.messages, more: r.more, later: r.later, whole: r.whole, mark: first, marks: n, pins: [], group: none, busy: false, turn: uuid()]
+        words = topic == none or topic.kind == "all" ? row.draft : topic.draft ?? ""; has = words.trim() != ""; reply_ = none; edit_ = none; tags = []; peek_ = none; picked = none; seek = none; hover_ = ""; tapping = ""; below = true; fresh = 0; aim = near ?? ""
         if near != none { lit = near; litAt = now() }
         if panel != none { if panel.kind == "message" { panel = none } else { spawn { about_(id) } } }
-        front_()
+        front_(); keysOpen = true
+        if row.bot { spawn { loadKeys(id); let b = try td("getUserFullInfo", [user_id: id.number()]); if talk?.id == id { talk.orders = b?.bot_info?.commands ?? [] } } }
+        if topic != none { topic.unread = 0 }
         spawn { pins_() }; if row.kind == "group" { spawn { group_() } }; if r.messages.count < 20 and r.more { spawn { older() } }
     } catch e { if at == mine { at = talk?.id ?? "" }; oops(e) }
 }
-func shut() { leave_draft(); if talk != none { let o = talk.id.number(); spawn { try td("closeChat", [chat_id: o]) } }; at = ""; talk = none; panel = none; front_() }
-func leave_draft() { if talk != none and edit_ == none and words != talk.row.draft { let c = talk.row; c.draft = words; order("draft", [chat: talk.id, text: words]) }; if rec != none { drop_() } }
+func shut() { leave_draft(); if talk != none { let o = talk.id.number(); spawn { try td("closeChat", [chat_id: o]) } }; at = ""; let k = talk; talk = none; panel = none; front_(); if topics_ != none and k?.topic != none and topics_.id == k.id { showTopics(k.id) } }
+func leave_draft() { if talk != none and edit_ == none and words != (talk.topic == none or talk.topic.kind == "all" ? talk.row.draft : talk.topic.draft ?? "") { let c = talk.row; if talk.topic == none { c.draft = words } else { talk.topic.draft = words }; order("draft", [chat: talk.id, text: words, topic: talk.topic]) }; if rec != none { drop_() } }
 /// Everything once more, from the end.
-func again() { if talk == none { return }; let id = talk.id; let r = try ask("messages", [chat: id, limit: 60]); if r == none or talk == none or talk.id != id { return }; talk.msgs = r.messages; talk.more = r.more; talk.later = r.later; talk.turn = uuid(); below = true; fresh = 0 }
+func again() { if talk == none { return }; let id = talk.id; let r = try ask("messages", [chat: id, limit: 60, topic: talk.topic]); if r == none or talk == none or talk.id != id { return }; talk.msgs = r.messages; talk.more = r.more; talk.later = r.later; talk.turn = uuid(); below = true; fresh = 0 }
 func older() {
     let k = talk; if k == none or k.busy { return }
     if not k.more or k.msgs.empty { return }
     k.busy = true
-    try { let r = ask("messages", [chat: k.id, before: k.msgs[0].n, limit: 50]); let had = k.msgs.map({ it.id }); k.msgs = r.messages.filter({ not (it.id in had) }) + k.msgs; k.more = r.more; if k.msgs.count > 220 { k.msgs = k.msgs.take(170); k.later = true } } catch e { oops(e) }
+    try { let r = ask("messages", [chat: k.id, before: k.msgs[0].n, limit: 50, topic: k.topic]); let had = k.msgs.map({ it.id }); k.msgs = r.messages.filter({ not (it.id in had) }) + k.msgs; k.more = r.more; if k.msgs.count > 220 { k.msgs = k.msgs.take(170); k.later = true } } catch e { oops(e) }
     k.busy = false
 }
 func newer() {
     let k = talk; if k == none or k.busy or not k.later or k.msgs.empty { return }
     k.busy = true
-    try { let r = ask("messages", [chat: k.id, after: k.msgs.last.n, limit: 50]); let had = k.msgs.map({ it.id }); k.msgs = k.msgs + r.messages.filter({ not (it.id in had) }); k.later = r.later; if k.msgs.count > 220 { k.msgs = k.msgs.drop(k.msgs.count - 170); k.more = true } } catch e { oops(e) }
+    try { let r = ask("messages", [chat: k.id, after: k.msgs.last.n, limit: 50, topic: k.topic]); let had = k.msgs.map({ it.id }); k.msgs = k.msgs + r.messages.filter({ not (it.id in had) }); k.later = r.later; if k.msgs.count > 220 { k.msgs = k.msgs.drop(k.msgs.count - 170); k.more = true } } catch e { oops(e) }
     k.busy = false
 }
 func pins_() { let k = talk; if k != none { k.pins = try ask("pinned", [chat: k.id]) ?? [] } }
 func group_() { let k = talk; if k != none { k.group = try ask("group", [chat: k.id]); if talk == k { k.row = rowOf(room(k.id)) } } }
 /// To a message that may be far up.
-func jump(id) { let k = talk; if k == none { return }; if k.msgs.some({ it.id == id }) { aim = ""; aim = id; lit = id; litAt = now(); return }; try { let r = ask("messages", [chat: k.id, around: id, limit: 60]); k.msgs = r.messages; k.more = r.more; k.later = r.later; k.turn = uuid(); below = false; aim = id; lit = id; litAt = now() } catch e { oops(e) } }
+func jump(id) { let k = talk; if k == none { return }; if k.msgs.some({ it.id == id }) { aim = ""; aim = id; lit = id; litAt = now(); return }; try { let r = ask("messages", [chat: k.id, around: id, limit: 60, topic: k.topic]); k.msgs = r.messages; k.more = r.more; k.later = r.later; k.turn = uuid(); below = false; aim = id; lit = id; litAt = now() } catch e { oops(e) } }
 func bottom() { if talk == none { return }; fresh = 0; if talk.later { again() } else if not talk.msgs.empty { aim = ""; aim = talk.msgs.last.id }; below = true }
 
 /// A message came, or one changed.
@@ -70,6 +75,8 @@ func react(m, s, type = none) { tapping = ""; let mine = (m.taps ?? []).some({ i
 func reactAny(m) { tapping = ""; let s = emoji.pick(); if s != none { react(m, s) } }
 func answer(m) { edit_ = none; reply_ = m; win.focus("words") }
 func copy_(l) { clip.set(l.count == 1 ? plainText(l[0]) : l.map({ m in "[" + when(m.time, as: "full") + "] " + (m.me ? net.name : plain_(m.who)) + ": " + plainText(m) }).join("\n")); hint_(t(l.count == 1 ? "Copied" : "{} messages copied", l.count)) }
+/// What may not leave the chat: a secret one, or one whose owner wants it so.
+func closed_(m) { return m.sealed == true or m.once == true or talk?.row.sealed == true or talk?.row.secret == true }
 func plainText(m) { if (m.rich ?? []).empty { return m.text != "" ? m.text : gist(m).text }; return m.rich.map({ it.text }).join("") }
 func keepAll(l) { order("keep", [chat: l[0].chat, ids: l.map({ it.id })]); hint_(t("Kept in Saved Messages")) }
 func fetch(m) { if m.media.lost == true { return }; if m.media.busy == true { order("stop", [fid: m.media.fid]); return }; m.media.busy = true; let d = m.media; spawn { try { ask("fetch", [fid: d.fid]) } catch e { d.busy = false } } }
@@ -98,12 +105,15 @@ component msgMenu(m) {
         if may_ { command("Reply", symbol: "arrow-bend-up-left") { answer(m) } }
         submenu("React", symbol: "smiley") { for s in tapMenu(m) { let e = s; command(shown_(e)) { react(m, e) } }; command("Other…") { reactAny(m) } }
         if talk.row.kind == "group" and not m.me and m.from.number() > 0 { command(t("Write to {}", m.who), symbol: "chat-circle") { go(m.from) } }
-        command("Forward…", symbol: "arrow-bend-up-right") { forward([m]) }
-        if not talk.row.mine { command("Keep in Saved Messages", symbol: "bookmark-simple") { keepAll([m]) } }
-        if (m.text ?? "") != "" { command("Copy", symbol: "copy") { copy_([m]) } }
-        if m.media != none and m.kind != "sticker" { command("Save as…", symbol: "download-simple") { keep_([m]) }; command("Open with its app", symbol: "arrow-square-out") { openFile(m) } }
+        if not closed_(m) { command("Forward…", symbol: "arrow-bend-up-right") { forward([m]) }
+        if not talk.row.mine { command("Keep in Saved Messages", symbol: "bookmark-simple") { keepAll([m]) } } }
+        if (m.text ?? "") != "" and not m.me { command(m.trans != none ? "Hide the translation" : "Translate", symbol: "translate") { inMine(m) } }
+        if m.me and m.status > 2 and (talk.row.kind == "person" and not talk.row.mine and not talk.row.secret or talk.row.kind == "group" and talk.row.people <= 100 and now() - m.time < 604800) { command("Who has seen it", symbol: "checks") { seenBy(m) } }
+        if m.kind == "sticker" and (m.pack ?? "0") != "0" { command("Show the set", symbol: "sticker") { packOf(m.pack) } }
+        if (m.text ?? "") != "" and not closed_(m) { command("Copy", symbol: "copy") { copy_([m]) } }
+        if m.media != none and m.kind != "sticker" and not closed_(m) { command("Save as…", symbol: "download-simple") { keep_([m]) }; command("Open with its app", symbol: "arrow-square-out") { openFile(m) } }
         if talk.row.handle != "" and talk.row.kind != "person" { command("Copy the link", symbol: "link-simple") { spawn { try { clip.set(ask("address", [chat: m.chat, id: m.id])); hint_(t("Copied")) } catch e { oops(e) } } } }
-        if talk.row.kind == "person" or may(rooms[talk.id], "can_pin_messages") { command(m.pin ? "Unpin" : "Pin", symbol: m.pin ? "push-pin-slash" : "push-pin") { order("stick", [chat: m.chat, id: m.id, on: not m.pin, quiet: talk.row.kind != "group"]) } }
+        if not talk.row.secret and (talk.row.kind == "person" or may(rooms[talk.id], "can_pin_messages")) { command(m.pin ? "Unpin" : "Pin", symbol: m.pin ? "push-pin-slash" : "push-pin") { order("stick", [chat: m.chat, id: m.id, on: not m.pin, quiet: talk.row.kind != "group"]) } }
         if canEdit(m) { command("Edit", symbol: "pencil-simple") { edit(m) } }
     }
     line(); command("Choose several", symbol: "check-circle") { pick_(m) }; command("Delete…", symbol: "trash", red: true) { erase_([m]) }
@@ -118,12 +128,14 @@ component said(m, c, w) { let bits = (m.rich ?? [[text: m.text]]).map({ b in b.l
 component quote_(r, c, mine, run) { let g = gist(r); let k = mine ? mineMark() : INKS[r.tint ?? 0]; row(gap: 9, align: .fill) { stack { gap() }.width(3).round(2).background(k); column(gap: 1) { text(r.me ? t("You") : r.who, z(12)).weight(600).color(k).lines(1); row(gap: 4) { if g.symbol != "" { symbol(g.symbol, z(12)).color(c.fade(0.75)) }; text(g.text, z(12.5)).lines(2).color(c.fade(0.8)) } }.padding(0, 5).fillWidth(); if (r.thumb ?? "") != "" { photo(r.thumb).size(44, 44).round(7) } }.padding(left: 0, right: 4).round(7).clip().background(mine ? mineSoft() : k.fade(0.1)).onTap { run() } }
 component overPic(m) { row { stamp(m, #ffffff) }.padding(7, 2).round(7).background(#00000073).at(1, 1).offset(-7, -7) }
 component getIt(m) { let d = m.media; stack { if d.busy == true { stack { ring((d.part ?? 0) > 0 ? d.part : none, 34); symbol("x.bold", z(12)).color(#ffffff) }.size(46, 46).round(23).background(#00000080) } else { row(gap: 6) { symbol(d.lost == true ? "cloud-slash" : "download-simple", z(16)).color(#ffffff); text(d.lost == true ? t("No longer there") : (d.size ?? 0).bytes(), z(12)).weight(600).color(#ffffff) }.padding(12, 7).round(10).background(#00000080) } }.onTap { fetch(m) } }
-component picture_(m, W) { let d = m.media; let z = sized(d, W, 340); let p = d.path ?? d.thumb ?? ""; let v = d.here == true
-    stack { if p != "" and not (m.kind == "film" and v and (d.thumb ?? "") == "") { photo(m.kind == "film" ? d.thumb ?? "" : p).frame(z[0], z[1]) } else { stack { symbol(SIGNS[m.kind], z(34)).color(.text3) }.frame(z[0], z[1]).background(.field) }
+component picture_(m, W) { let d = m.media; let b = sized(d, W, 340); let p = d.path ?? d.thumb ?? ""; let v = d.here == true
+    stack { if p != "" and not (m.kind == "film" and v and (d.thumb ?? "") == "") { photo(m.kind == "film" ? d.thumb ?? "" : p).frame(b[0], b[1]) } else { stack { symbol(SIGNS[m.kind], z(34)).color(.text3) }.frame(b[0], b[1]).background(.field) }
         if not v and not (m.kind == "photo" and d.busy == true and p != "") { getIt(m) } else if not v { ring(none, 22) } else if m.kind == "film" { stack { symbol("play.fill", z(22)).color(#ffffff) }.size(52, 52).round(26).background(#00000080) }
         if m.kind == "film" { row(gap: 4) { symbol(d.gif == true ? "gif" : "video-camera.fill", z(13)).color(#ffffff); if d.gif != true { text(clockText(d.secs ?? 0), z(11)).weight(600).color(#ffffff) } }.padding(7, 2).round(7).background(#00000073).at(0, 1).offset(7, -7) }
         if (m.text ?? "") == "" { overPic(m) }
-    }.frame(z[0], z[1]).round(d.round == true ? z[0] / 2 : 8).clip().press(0.985).onTap { if v { look_(m) } else { fetch(m) } }.onShow { if not v and set_.media and d.busy != true and d.lost != true and (d.size ?? 0) < (m.kind == "photo" ? 12000000 : 3000000) { fetchSoft(m) } } }
+    }.frame(b[0], b[1]).round(8).clip().press(0.985).onTap { if v { look_(m) } else { fetch(m) } }.onShow { if not v and set_.media and d.busy != true and d.lost != true and (d.size ?? 0) < (m.kind == "photo" ? 12000000 : 3000000) { fetchSoft(m) } } }
+/// A film of oneself, round: it plays where it is.
+component round_(m) { let d = m.media; let v = d.here == true; let on = show_ == none and film.path != "" and film.path == d.path and not film.paused; stack { stack { if on { image("live:telegram").frame(208, 208) } else if (d.thumb ?? "") != "" { photo(d.thumb).size(208, 208) } else { symbol("video-camera", 34).color(.text3) } }.size(208, 208).round(104).clip().background(.field); if on { canvas(216, 216) { let k = film.length > 0 ? min(1, film.pos / film.length) : 0; arc(108, 108, 106, 0, max(0.001, k), 3, .accent) } }; if not v { getIt(m) } else if not on { stack { symbol("play.fill", 22).color(#ffffff) }.size(52, 52).round(26).background(#00000080) }; row { stamp(m, #ffffff) }.padding(7, 2).round(8).background(#00000073).at(0.5, 1).offset(0, -6) }.size(216, 216).press(0.97).onTap { if not v { fetch(m) } else if film.path == d.path { if film.length > 0 and film.pos >= film.length - 0.2 { film.seek(0) }; film.toggle() } else { if voice_.path != "" { voice_.pause() }; film.load(d.path) } }.onShow { if not v and set_.media and d.busy != true and d.lost != true { fetch(m) } } }
 component voiceRow(m, c, W) { let d = m.media; let on = playing == m.id; let k = on and voice_.length > 0 ? voice_.pos / voice_.length : 0; let w = min(W - 74, 220); let l = d.wave ?? []; let n = 44
     row(gap: 10) {
         stack { if d.busy == true { ring(none, 20) } else { symbol(d.here != true ? "download-simple.bold" : on and not voice_.paused ? "pause.fill" : "play.fill", z(17)).color(m.me ? markInk() : .onAccent) } }.size(z(38), z(38)).round(z(19)).background(m.me ? mineMark() : .accent).press(0.9).onTap { if d.here != true { fetch(m) } else { play_(m) } }
@@ -139,6 +151,10 @@ component linkCard(m, c, W) { let l = m.link; let big = (l.thumb ?? "") != "";  
 component pollCard(m, c, W) { let p = m.poll; column(gap: 9, align: .fill) { text(p.name, z(14.5)).weight(600).color(c); row(gap: 5) { symbol(p.many ? "checks" : "check", z(13)).color(c.fade(0.7)); text(t(p.over ? "This poll is over" : p.quiz ? "A question" : p.many ? "Choose one or more" : "Choose one") + (p.open ? "" : " · " + t("Nobody sees who chose what")), z(11.5)).color(c.fade(0.7)) }
     for i, o in p.options { let x = o; let n = i; column(gap: 5, align: .fill) { row(gap: 9) { stack { if x.mine { symbol("check.bold", z(11)).color(m.me ? markInk() : .onAccent) } }.size(20, 20).round(10).background(x.mine ? (m.me ? mineMark() : .accent) : .clear).border(x.mine ? .clear : c.fade(0.45), 1.6); text(x.name, z(13.5)).color(c).fillWidth(); if p.seen { text(x.part + "%", z(12)).weight(600).digits().color(c) } }; row(gap: 0) { stack { gap() }.height(5).round(3).background(m.me ? mineMark() : .accent).width((W - 24) * (p.seen ? x.part : 0) / 100).spring(); gap() }.height(5).round(3).background(c.fade(0.16)).clip() }.press(0.98).onTap { if not p.over { let had = []; for j, y in p.options { if y.mine { had.add(j) } }; order("vote", [chat: m.chat, id: m.id, picks: x.mine ? had.filter({ it != n }) : p.many ? had + [n] : [n]]) } } }
     row { text(t(p.voters == 1 ? "One vote" : "{} votes", p.voters), z(11.5)).color(c.fade(0.7)); gap(); if p.voters > 0 and p.open and p.seen { text(t("See who"), z(12)).weight(600).color(m.me ? mineMark() : .accent).onTap { form = [kind: "votes", id: m.id, list: none]; let f = form; spawn { try { f.list = ask("votes", [chat: m.chat, id: m.id, n: p.options.count]) } catch e { oops(e); f.list = [] } } } } } }.width(W - 24) }
+component storyCard(m, c) { row(gap: 10) { stack { symbol("circle-dashed", z(21)).color(#ffffff) }.size(z(40), z(40)).round(z(20)).background(#2a9fe0); column(gap: 1) { text("Story", z(14)).weight(600).color(c); text("Touch it to see it", z(12)).color(c.fade(0.7)) } }.padding(2, 2).press(0.97).onTap { seeStory(m.story) } }
+func seeStory(x) { spawn { try { let s = td("getStory", [story_poster_chat_id: x[0].number(), story_id: x[1], only_local: false]); let c = rooms[x[0]]; let u = users[x[0]]; look1([id: x[0], name: u != none ? nameOf_(u) : c?.title ?? "", pic: facePic(x[0].number(), u != none ? u.profile_photo : c?.photo), tint: tint_(x[0].number()), kind: u != none ? "person" : "channel", ids: [s.id], unseen: 0, mine: x[0] == self_]) } catch e { remark = [text: t("This story is no longer there"), at: now(), bad: true] } } }
+/// A picture to see once: nothing of it is shown before.
+component once_(m, c) { let d = m.media; row(gap: 9) { stack { if d.busy == true { ring(none, 22) } else { symbol("fire.fill", z(17)).color(#ffffff) } }.size(z(36), z(36)).round(z(18)).background(#f76b15); column(gap: 1) { text(t(NAMES_[m.kind]), z(14)).weight(600).color(c); text("It can be opened once only", z(11.5)).color(c.fade(0.7)) }; gap(4); stamp(m, c) }.padding(2, 2).press(0.97).onTap { if m.me { return }; let p = file_(m); if p != none { look_(m); order("played", [chat: m.chat, id: m.id]) } } }
 component personCard(m, c) { for p in m.people { let x = p; column(gap: 8, align: .fill) { row(gap: 11) { face(x.id, "", x.name, tint_(x.id.number()), 40); column(gap: 1) { text(x.name, z(14)).weight(600).lines(1).color(c); text(x.phone, z(12)).color(c.fade(0.75)) }.fillWidth() }; row(gap: 8) { if x.id != "" { row(spread: .center) { text(t("Message"), z(12.5)).weight(600).color(c) }.height(30).round(7).background(c.fade(0.14)).fillWidth().press(0.97).onTap { go(x.id) } }; row(spread: .center) { text(t("Save"), z(12.5)).weight(600).color(c) }.height(30).round(7).background(c.fade(0.14)).fillWidth().press(0.97).onTap { form = [kind: "contact", id: x.id, phone: x.phone, first: x.name.before(" "), last: x.name.has(" ") ? x.name.after(" ") : ""] } } }.width(236) } }
 component placeCard(m, c, W) { let p = m.place; let u = "https://www.openstreetmap.org/?mlat=" + p.lat + "&mlon=" + p.lon + "#map=16/" + p.lat + "/" + p.lon; column(gap: 7, align: .fill) { stack { let h = m.media?.thumb ?? ""; if h != "" { photo(h).frame(W - 24, 130) } else { canvas(W - 24, 130) { rect(0, 0, W - 24, 130, gradient(#cfe8d5, #bfe0ef, kind: "slant")); for i in 0..6 { line([[i * 60 - 40, 0], [i * 60 + 30, 130]], 5, #ffffffb0) }; line([[0, 44], [W, 70]], 8, #ffffffd0); line([[0, 104], [W, 90]], 5, #ffffffb0) } }; symbol("map-pin.fill", z(34)).color(#ff3b30).offset(0, -12) }.frame(W - 24, 130).round(11).clip(); text((p.name ?? "") != "" ? p.name : t(p.live == true ? "Live location" : "Location"), z(13.5)).weight(600).color(c); if (p.text ?? "") != "" { text(p.text, z(12)).color(c.fade(0.75)) } }.width(W - 24).onTap { board.ask("url", u) } }
 /// The buttons that a bot puts under its message.
@@ -150,24 +166,26 @@ component hoverBar(m) { row(gap: 2) {
     else { stack { symbol("smiley", z(17)).color(.text2) }.size(28, 28).round(14).hover().tip("React").onTap { tapping = m.id }; if talk.row.write == "yes" { stack { symbol("arrow-bend-up-left", z(16)).color(.text2) }.size(28, 28).round(14).hover().tip("Reply").onTap { answer(m) } }; stack { symbol("caret-down", z(15)).color(.text2) }.size(28, 28).round(14).hover().tip("More").menu { msgMenu(m) } } } }
 
 /// The whole of a message. `top` and `end`: is it the first, the last of a row by the same person?
-component bubble(m, top, end, group, W) {
+component bubble_(m, top, end, group, W) {
     if m.kind == "note" { row { gap(); row { text(say(m.note), z(12)).color(.text2).lines(4) }.padding(12, 5).round(8).background(.field).maxWidth(W + 60); gap() }.padding(0, 5) }
     else {
-        let c = m.me ? mineInk() : .text; let bare = m.gone != true and (m.big != none or m.kind == "sticker"); let pic = m.kind in ["photo", "film"] and m.media != none; let on = picked != none and m.id in picked
+        let c = m.me ? mineInk() : .text; let note_ = m.media?.round == true and m.once != true; let bare = note_ or m.gone != true and (m.big != none or m.kind == "sticker"); let pic = m.kind in ["photo", "film"] and m.media != none and m.once != true and not note_; let on = picked != none and m.id in picked
         row(gap: 7, align: .end) {
-            if picked != none { check(on, round: true) { pick_(m) }.padding(right: 4) }
+            if picked != none and not phone_ { check(on, round: true) { pick_(m) }.padding(right: 4) }
             if m.me { gap(); if hover_ == m.id and picked == none { hoverBar(m) } }
             else if group { if end { face(m.from, m.face, m.who, m.tint, 28).tip(plain_(m.who)).onTap { person(m.from) } } else { gap(28) } }
             column(gap: 0, align: m.me ? .end : .start) {
-                if bare { column(gap: 3, align: m.me ? .end : .start) { if m.reply != none { quote_(m.reply, .text, false, { jump(m.reply.id) }).maxWidth(W) }
-                    if m.big != none { text(m.text, m.big == 1 ? 58 : 42).enter(.pop) } else { let p = m.media?.path ?? m.media?.thumb ?? ""; stack { if p != "" { image(p).size(150, 150) } else if m.media?.busy == true { ring(none, 24) } else if (m.sign ?? "") != "" { text(m.sign, z(64)) } else { symbol("sticker", z(44)).color(.text3) } }.size(150, 150) }
-                    row { stamp(m, .text2) }.padding(7, 2).round(7).background(.field) } }
+                if bare { column(gap: 3, align: m.me ? .end : .start) { if m.reply != none { quote_(m.reply, .text, false, { if m.reply.story != none { seeStory(m.reply.story) } else { jump(m.reply.id) } }).maxWidth(W) }
+                    if note_ { round_(m) } else if m.big != none { text(m.text, m.big == 1 ? 58 : 42).enter(.pop) } else { let p = m.media?.path ?? m.media?.thumb ?? ""; stack { if p != "" { image(p).size(150, 150) } else if m.media?.busy == true { ring(none, 24) } else if (m.sign ?? "") != "" { text(m.sign, z(64)) } else { symbol("sticker", z(44)).color(.text3) } }.size(150, 150).onTap { packOf(m.pack) } }
+                    if not note_ { row { stamp(m, .text2) }.padding(7, 2).round(7).background(.field) } } }
                 else {
                     column(gap: 5, align: .fill) {
                         if group and top and not m.me { row(gap: 5) { text(plain_(m.who), z(12.5)).weight(600).color(INKS[m.tint ?? 0]).lines(1).onTap { person(m.from) } }.padding(pic ? 8 : 0, pic ? 3 : 0) }
                         if m.forward != none { row(gap: 4) { symbol("arrow-bend-up-right", z(12)).color(c.fade(0.7)); text(m.forward != "" ? t("Forwarded from {}", m.forward) : t("Forwarded"), z(11.5)).italic().lines(1).color(c.fade(0.7)) }.onTap { if m.forwardTo != none { let g = m.forwardTo; go(g[0], g[1] != "" ? g[1] : none) } }.padding(pic ? 8 : 0, 0) }
-                        if m.reply != none { quote_(m.reply, c, m.me, { jump(m.reply.id) }) }
-                        if pic { let P = min(W, 340); picture_(m, P); if (m.text ?? "") != "" { said(m, c, P).padding(8, 2).maxWidth(sized(m.media, P, 340)[0]) } }
+                        if m.reply != none { quote_(m.reply, c, m.me, { if m.reply.story != none { seeStory(m.reply.story) } else { jump(m.reply.id) } }) }
+                        if m.once == true and m.media != none { once_(m, c) }
+                        else if m.kind == "story" and m.story != none { storyCard(m, c); row { gap(); stamp(m, soft_(m, c)) } }
+                        else if pic { let P = min(W, 340); picture_(m, P); if (m.text ?? "") != "" { said(m, c, P).padding(8, 2).maxWidth(sized(m.media, P, 340)[0]) } }
                         else if m.kind in ["voice", "sound"] { if m.kind == "sound" and (m.media.title ?? "") != "" { text(m.media.title, z(12.5)).weight(600).lines(1).color(c) }; voiceRow(m, c, W); if (m.text ?? "") != "" { said(m, c, W) } }
                         else if m.kind == "file" { fileRow(m, c); if (m.text ?? "") != "" and m.text != m.media.name { said(m, c, W) } else { row { gap(); stamp(m, soft_(m, c)) } } }
                         else if m.kind == "poll" and m.poll != none { pollCard(m, c, min(W, 330)); row { gap(); stamp(m, soft_(m, c)) } }
@@ -175,14 +193,14 @@ component bubble(m, top, end, group, W) {
                         else if m.kind == "place" and m.place != none { placeCard(m, c, min(W, 300)); row { gap(); stamp(m, soft_(m, c)) } }
                         else if m.kind in ["waits", "other", "call"] { let g = gist(m); row(gap: 7) { symbol(g.symbol, z(15)).color(c.fade(0.7)); text(g.text, z(13.5)).italic().color(c.fade(0.8)); stamp(m, soft_(m, c)) } }
                         else { if m.link != none { linkCard(m, c, W) }; said(m, c, W) }
-                    }.padding(pic ? 4 : 11, pic ? 4 : 7).maxWidth(W).hug().round(m.me or top ? 17 : 6, not m.me or top ? 17 : 6, m.me ? (end ? 5 : 6) : 17, m.me ? 17 : (end ? 5 : 6)).background(m.me ? mineBg() : theirBg()).border(lit == m.id ? .accent : .clear, 2)
+                        if m.trans != none { transRow(m, c, W) }
+                        if m.answers_ != none { row(gap: 7) { symbol("chat-circle", z(15)).color(linkInk(m.me)); text(m.answers_ == 0 ? t("Write a comment") : t(m.answers_ == 1 ? "One comment" : "{} comments", few(m.answers_)), z(12.5)).weight(600).color(linkInk(m.me)).fillWidth(); symbol("caret-right", z(11)).color(c.fade(0.5)) }.padding(pic ? 8 : 0, 4).press(0.98).onTap { thread_(m) } }
+                    }.padding(pic ? 4 : 11, pic ? 4 : 7).maxWidth(W).hug().round(corners(m, top, end)[0], corners(m, top, end)[1], corners(m, top, end)[2], corners(m, top, end)[3]).background(m.me ? mineBg() : theirBg()).border(lit == m.id ? .accent : .clear, 2)
                 }
                 if m.keys_ != none { keysOf(m, W).padding(top: 4) }
                 if not (m.taps ?? []).empty { tapsRow(m).offset(m.me ? -6 : 6, -5) }
             }
             if not m.me { if hover_ == m.id and picked == none { hoverBar(m) }; gap() }
         }.padding(top: top ? 7 : 2).background(on ? .accent.fade(0.12) : lit == m.id ? .accent.fade(0.1) : .clear).round(8)
-        .onHover { over in if over { hover_ = m.id } else if hover_ == m.id { hover_ = ""; tapping = "" } }
-        .onDouble { if picked == none and talk.row.write == "yes" { answer(m) } }.context { msgMenu(m) }
     }
 }

@@ -1,1 +1,13 @@
-{"stays": true}
+{
+  "stays": true,
+  "asks": "late",
+  "tint": "#2a9fe0",
+  "allow": [
+    "programs",
+    "network",
+    "files",
+    "microphone",
+    "camera",
+    "where"
+  ]
+}

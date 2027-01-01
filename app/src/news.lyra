@@ -2,10 +2,11 @@
 var users = [:]; var basics = [:]; var supers = [:]; var rooms = [:]; var files_ = [:]; var scopes = [:]
 var self_ = ""                 // who we are
 var wire_ = "Connecting"       // how the line is
+var topicAt = 0                // when the topics that are shown are asked for again
 var wanted = [:]               // files that were asked for, and whose face they are
 var full = [:]                 // lists of chats that have come whole
 state folders = []
-func forget() { users = [:]; basics = [:]; supers = [:]; rooms = [:]; files_ = [:]; wanted = [:]; full = [:]; folders = []; self_ = "" }
+func forget() { users = [:]; basics = [:]; supers = [:]; rooms = [:]; files_ = [:]; wanted = [:]; full = [:]; folders = []; self_ = ""; tales = [:]; secrets = [:]; stories_ = []; myStories = none; topics_ = none; gifBot = 0 }
 
 func news(m) {
     match m["@type"] {
@@ -30,6 +31,15 @@ func news(m) {
         "updateChatIsMarkedAsUnread" { change(m, { c in c.is_marked_as_unread = m.is_marked_as_unread }) }
         "updateChatUnreadMentionCount", "updateMessageMentionRead" { change(m, { c in c.unread_mention_count = m.unread_mention_count }) }
         "updateChatMessageAutoDeleteTime" { change(m, { c in c.message_auto_delete_time = m.message_auto_delete_time }) }
+        "updateChatHasProtectedContent" { change(m, { c in c.has_protected_content = m.has_protected_content }) }
+        "updateChatHasScheduledMessages" { change(m, { c in c.has_scheduled_messages = m.has_scheduled_messages }); if talk != none and talk.id == str(m.chat_id) { talk.row = rowOf(rooms[talk.id]) } }
+        "updateChatReplyMarkup" { let c = rooms[str(m.chat_id)]; if c != none { c.keyboard = m.reply_markup_message?.reply_markup; c.reply_markup_message_id = m.reply_markup_message?.id ?? 0; if talk != none and talk.id == str(m.chat_id) { talk.keys = boardOf(c); keysOpen = true } } }
+        "updateSecretChat" { let s = m.secret_chat; secrets[str(s.id)] = s; for k, c in rooms { if c.type.secret_chat_id == s.id { worn(c.id); if talk != none and talk.id == k { c.row = none; talk.row = rowOf(c) } } } }
+        "updateChatActiveStories" { tale_(m.active_stories) }
+        "updateStoryDeleted" { let k = tales[str(m.story_poster_chat_id)]; if k != none { k.stories = k.stories.filter({ it.story_id != m.story_id }); tale_(k) } }
+        "updateStoryPostSucceeded" { makes = max(0, makes - 1); hint_(t("Your story is there")) }
+        "updateStoryPostFailed" { makes = max(0, makes - 1); oops(said_(m.error)) }
+        "updateForumTopicInfo", "updateForumTopic" { if topics_ != none and topics_.id == str(m.chat_id ?? m.info?.chat_id) and talk == none { topicAt = now() + 0.6 } }
         "updateChatBlockList" { change(m, { c in c.block_list = m.block_list }) }
         "updateChatAction" { acted(m) }
         "updateChatFolders" { folders = m.chat_folders.map({ [id: "f" + it.id, name: it.name.text.text] }); if filter.starts("f") and not folders.some({ it.id == filter }) { filter = "all" } }
@@ -92,6 +102,9 @@ func filed(f) {
     }
     if talk != none { for o in talk.msgs { see(o) }; for o in talk.pins { see(o) } }
     if panel?.kept != none { for o in panel.kept { see(o) } }
+    if watch?.item != none { see(watch.item) }
+    if done_ and gifs_ != none { for g in gifs_ { if g.tfid == f.id { g.thumb = p } } }
+    if done_ and stickers2 != none { for s in stickers2 { if s.fid == f.id { s.path = p } } }
     if done_ and stickers_ != none { for s in stickers_ { if s.fid == f.id { s.path = p } } }
     if done_ { wanted.remove(k) }
 }
@@ -120,7 +133,7 @@ func unlock() {
     let k = apiKey(); if k == none { net = [state: "key", wrong: badKey]; badKey = ""; return }
     if net.state == "key" { net = [state: "connecting"] }
     var lock = try secret.get("lock") ?? ""; if lock == "" { lock = (uuid() + uuid()).base64(); try secret.set("lock", lock) }
-    try { td("setTdlibParameters", [use_test_dc: false, database_directory: files.path("app:data/words"), files_directory: files.path("app:data/files"), database_encryption_key: lock, use_file_database: true, use_chat_info_database: true, use_message_database: true, use_secret_chats: false, api_id: k.id, api_hash: k.hash, system_language_code: app.lang, device_model: "astraOS", system_version: str(app.system ?? "27"), application_version: app.version]) }
+    try { td("setTdlibParameters", [use_test_dc: false, database_directory: files.path("app:data/words"), files_directory: files.path("app:data/files"), database_encryption_key: lock, use_file_database: true, use_chat_info_database: true, use_message_database: true, use_secret_chats: true, api_id: k.id, api_hash: k.hash, system_language_code: app.lang, device_model: "astraOS", system_version: str(app.system ?? "27"), application_version: app.version]) }
     catch e { if ownKey != none { ownKey = none; net = [state: "key", wrong: str(e)] } else { net = [state: "broken", text: str(e)] } }
 }
 /// It came with the package, or was written at the first start.
@@ -130,7 +143,7 @@ func enter_() {
     try {
         let u = td("getMe"); self_ = str(u.id); users[self_] = u
         net = [state: "online", me: self_, name: nameOf_(u), phone: "+" + u.phone_number, pic: facePic(u.id, u.profile_photo)]
-        stand(); more_("main"); more_("archive"); stale = true
+        stand(); more_("main"); more_("archive"); stale = true; loadStories()
     } catch e { oops(e) }
 }
 /// More of the list of chats, until all are here.

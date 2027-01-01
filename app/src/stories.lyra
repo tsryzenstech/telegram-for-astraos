@@ -1,0 +1,129 @@
+// Stories: what people show for a day.
+var tales = [:]                  // who has some, as TDLib says it
+var taleAt = false               // the row has to be made anew
+state stories_ = []              // the row above the chats: whoever has something new comes first
+state myStories = none           // those of oneself
+state watch = none               // the ones that are looked at
+var watchAt = 0
+state makes = 0                  // how many of ours are on their way
+
+func tale_(s) { let k = str(s.chat_id); if s.stories.empty { tales.remove(k) } else { tales[k] = s }; taleAt = true }
+func taleRow(s) {
+    let k = str(s.chat_id); let c = rooms[k]; let u = users[k]; let mine = k == self_; let l = s.stories.filter({ it.is_live != true })
+    return [id: k, name: mine ? t("My story") : u != none ? nameOf_(u) : c?.title ?? "", pic: facePic(s.chat_id, u != none ? u.profile_photo : c?.photo), tint: tint_(s.chat_id), kind: u != none ? "person" : "channel", ids: l.map({ it.story_id }), unseen: mine ? 0 : l.filter({ it.story_id > s.max_read_story_id }).count, friends: l.some({ it.is_for_close_friends == true }), time: l.empty ? 0 : l.last.date, mine: mine]
+}
+func storyRows() {
+    let l = []; for k, s in tales { if k != self_ and typ(s.list) == "storyListMain" and (rooms[k] != none or users[k] != none) { let r = taleRow(s); if not r.ids.empty { l.add([row: r, n: s.order + (r.unseen > 0 ? 1000000000000 : 0)]) } } }
+    stories_ = l.sortedWith(l.map({ it.n }), down: true).map({ it.row })
+    let m = tales[self_]; myStories = m == none ? none : taleRow(m); if myStories != none and myStories.ids.empty { myStories = none }
+}
+func loadStories() { for i in 0..4 { try { td("loadActiveStories", [story_list: ["@type": "storyListMain"]]) } catch e { break } }; taleAt = true }
+
+/// One story, as it is shown.
+func storyOf(s) {
+    let c = s.content; let k = typ(c); let o = [id: s.id, chat: str(s.poster_chat_id), time: s.date, kind: "other", text: s.caption?.text ?? "", rich: richOf(s.caption, false), media: none, views: s.interaction_info?.view_count ?? 0, hearts: s.interaction_info?.reaction_count ?? 0, liked: s.chosen_reaction_type != none, mayReply: s.can_be_replied == true, mayDelete: s.can_be_deleted == true, mayForward: s.can_be_forwarded == true, mayLook: s.can_get_interactions == true, close: typ(s.privacy_settings) == "storyPrivacySettingsCloseFriends"]
+    if k == "storyContentPhoto" { o.kind = "photo"; let b = best(c.photo.sizes); o.media = held(b.photo, b.width, b.height, small_(c.photo.sizes)?.photo) }
+    else if k == "storyContentVideo" { o.kind = "film"; let v = c.alternative_video ?? c.video; o.media = held(v.video, v.width, v.height, pic_(v.thumbnail), [secs: v.duration]) }
+    return o
+}
+func look1(r, from = none) { if talk == none and voice_.path != "" { voice_.pause() }; watch = [id: r.id, name: r.name, pic: r.pic, tint: r.tint, kind: r.kind, ids: r.ids, i: from ?? (r.unseen > 0 ? r.ids.count - r.unseen : 0), item: none, mine: r.mine, held: false, t: 0, text: "", react: false]; step_() }
+func storyFile(o) { let d = o?.media; if d != none and d.here != true { spawn { try td("downloadFile", [file_id: d.fid, priority: 31, offset: 0, limit: 0, synchronous: false]) } } }
+/// The one that is shown now begins.
+func step_() {
+    let w = watch; if w == none { return }
+    let id = w.ids[w.i]; w.t = 0; w.item = none; w.react = false; watchAt = now(); film.stop()
+    spawn { try {
+        let o = storyOf(td("getStory", [story_poster_chat_id: w.id.number(), story_id: id, only_local: false]))
+        if watch != w or w.ids[w.i] != id { return }
+        w.item = o; storyFile(o); try td("openStory", [story_poster_chat_id: w.id.number(), story_id: id])
+        if w.i + 1 < w.ids.count { let n = try td("getStory", [story_poster_chat_id: w.id.number(), story_id: w.ids[w.i + 1], only_local: false]); if n != none { storyFile(storyOf(n)) } }
+    } catch e { if watch == w and w.ids[w.i] == id { move1(1) } } }
+}
+func leaveStory() { let w = watch; if w?.item != none { let i = w.item; spawn { try td("closeStory", [story_poster_chat_id: w.id.number(), story_id: i.id]) } } }
+func unwatch() { leaveStory(); watch = none; film.stop() }
+func move1(d) {
+    let w = watch; if w == none { return }
+    leaveStory(); let n = w.i + d; if n >= 0 and n < w.ids.count { w.i = n; step_(); return }
+    if w.mine { if d > 0 { unwatch() } else { w.i = 0; step_() }; return }
+    let k = stories_.findIndex({ it.id == w.id }); if k != none and k + d >= 0 and k + d < stories_.count { look1(stories_[k + d], d > 0 ? none : stories_[k + d].ids.count - 1) } else if d > 0 { unwatch() } else { w.i = 0; step_() }
+}
+every 0.1 { tickStory() }
+func tickStory() {
+    if taleAt { taleAt = false; if inside() { storyRows() } }
+    let w = watch; if w == none { return }; let n = now(); let d = n - watchAt; watchAt = n
+    let m = w.item; if m == none { return }
+    if w.held or w.text != "" or w.react or form != none { if m.kind == "film" and film.path != "" and not film.paused { film.pause() }; return }
+    if m.kind == "film" { if m.media.here == true { if film.path != m.media.path { film.load(m.media.path) } else { if film.paused { film.pause(false) }; if film.length > 0 { w.t = film.pos / film.length; if film.pos >= film.length - 0.2 { move1(1) } } } } }
+    else if m.media == none or m.media.here == true or m.media.lost == true { w.t += d / 6; if w.t >= 1 { move1(1) } }
+}
+func storySay(s) { let w = watch; let m = w?.item; let x = s.trim(); if m == none or x == "" { return }; w.text = ""; w.react = false; w.held = false; try { room(w.id); put([chat: w.id, story: m.id], ["@type": "inputMessageText", text: words_(x), link_preview_options: none, clear_draft: false]); hint_(t("Sent")) } catch e { oops(e) } }
+func storyLike(e = "❤") { let w = watch; let m = w?.item; if m == none { return }; let on = e != "❤" or not m.liked; m.liked = on; w.react = false; w.held = false; spawn { try { td("setStoryReaction", [story_poster_chat_id: w.id.number(), story_id: m.id, reaction_type: on ? ["@type": "reactionTypeEmoji", emoji: e] : none, update_recent_reactions: true]) } catch x { m.liked = not on; oops(x) } } }
+func storyGone() { let w = watch; let m = w?.item; if m == none { return }; w.held = true; if confirm("Delete this story?", "", yes: "Delete", red: true) { try { td("deleteStory", [story_poster_chat_id: w.id.number(), story_id: m.id]); unwatch() } catch e { oops(e) } } else { w.held = false } }
+func storySeen() { let m = watch?.item; if m == none { return }; form = [kind: "seen", name: t("Who has seen it"), list: none]; let f = form; spawn { try { f.list = td("getStoryInteractions", [story_id: m.id, query: "", only_contacts: false, prefer_forwards: false, prefer_with_reaction: true, offset: "", limit: 100]).interactions.map({ let s = speaker(it.actor_id); let r = it.type.chosen_reaction_type; s.merge([time: it.interaction_date, sign: r?.emoji != none ? shown_(r.emoji) : ""]) }) } catch e { oops(e); f.list = [] } } }
+func hideStories(r) { order("hidestories", [chat: r.id]); hint_(t("The stories of {} are not shown any more", r.name)) }
+
+/// A picture or a film of one's own, made ready: upright, with itself out of focus around it.
+func postStory(f) {
+    let film1 = fileKind(f.path.ext) == "video"; form = none; makes += 1; hint_(t("Your story is on its way")); let to = files.path("app:made/" + uuid() + (film1 ? ".mp4" : ".jpg"))
+    try {
+        let may_ = td("canPostStory", [chat_id: self_.number()]); let no = typ(may_).after("canPostStoryResult")
+        if no != "Ok" { throw t(no == "PremiumNeeded" ? "Telegram lets only people with Premium post stories now" : no == "ActiveStoryLimitExceeded" ? "You have as many stories as Telegram allows at once" : "Telegram does not let you post more stories for now") }
+        try files.make(files.path("app:made")); let W = film1 ? 720 : 1080; let H = film1 ? 1280 : 1920
+        let look = "split[a][b];[a]scale=" + W / 40 + ":" + H / 40 + ":force_original_aspect_ratio=increase,crop=" + W / 40 + ":" + H / 40 + ",scale=" + W + ":" + H + ":flags=bicubic[c];[b]scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease[d];[c][d]overlay=(W-w)/2:(H-h)/2,format=yuv420p"
+        let r = ffmpeg_(["-i", files.path(f.path)] + (film1 ? ["-t", "60", "-vf", look, "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "30", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", to] : ["-vf", look, "-frames:v", "1", "-q:v", "3", to]))
+        if r.code != 0 { throw t("This file could not be prepared") }
+        let who = f.who == "contacts" ? ["@type": "storyPrivacySettingsContacts", except_user_ids: []] : f.who == "friends" ? ["@type": "storyPrivacySettingsCloseFriends"] : ["@type": "storyPrivacySettingsEveryone", except_user_ids: []]
+        td("postStory", [chat_id: self_.number(), content: film1 ? ["@type": "inputStoryContentVideo", video: local_(to), added_sticker_file_ids: [], duration: min(60, film_(to)[2]), cover_frame_timestamp: 0, is_animation: false] : ["@type": "inputStoryContentPhoto", photo: local_(to), added_sticker_file_ids: []], areas: none, caption: written(f.text.trim()), music: none, privacy_settings: who, album_ids: [], active_period: 86400, from_story_full_id: none, is_posted_to_chat_page: false, protect_content: false])
+    } catch e { oops(e); makes = max(0, makes - 1) }
+}
+func newStory() { let p = files.pick(kinds: ["jpg", "jpeg", "png", "webp", "heic", "mp4", "mov", "webm", "mkv"], title: "Photo or video for your story", from: files.folder("Pictures")); if p != none { storyFrom(p) } }
+func storyFrom(p) { form = [kind: "story", path: p, text: "", who: "all"] }
+let WHO = [all: "Everybody", contacts: "My contacts", friends: "Close friends"]
+
+/// A face with a ring: in parts, as many as there are stories; what one has seen is grey.
+component ringed(r, w) { stack { canvas(w + 9, w + 9) { let n = max(1, r.ids.count); let k = n > 1 ? 0.018 : 0; for i in 0..min(n, 24) { let new_ = i >= n - r.unseen; arc((w + 9) / 2, (w + 9) / 2, w / 2 + 3.2, i / n + k, (i + 1) / n - k, 2.3, new_ ? (r.friends ? #30a46c : #2a9fe0) : .text3.fade(0.6)) } }; face(r.id, r.pic, r.name, r.tint, w, r.kind) }.size(w + 9, w + 9) }
+component storyRow(w = 56) { if myStories != none or not stories_.empty or phone_ { scroll(across: true, bar: false) { row(gap: phone_ ? 8 : 4) {
+    column(gap: 3, align: .center) { stack { if myStories != none { ringed(myStories, w) } else { face("-", net.pic ?? "", net.name ?? "", 5, w, "person") }; if myStories == none or makes > 0 { stack { if makes > 0 { ring(none, 12) } else { symbol("plus.bold", 11).color(#ffffff) } }.size(21, 21).round(11).background(#2a9fe0).border(.window, 2).at(1, 1) } }.size(w + 9, w + 9); text("My story", z(10.5)).color(.text2).lines(1).width(w + 12).align(.center) }.press(0.93).tip("My story").onTap { if myStories != none { look1(myStories) } else { addStory() } }.context { command("New story…", symbol: "plus") { addStory() } }
+    for r in stories_ { let x = r; column(gap: 3, align: .center) { ringed(x, w); text(x.kind == "person" ? x.name.before(" ") : x.name, z(10.5)).weight(x.unseen > 0 ? 600 : 500).color(x.unseen > 0 ? .text : .text2).lines(1).width(w + 12).align(.center) }.id(x.id).press(0.93).onTap { look1(x) }.context { command("Write a message", symbol: "chat-circle") { go_("chats"); go(x.id) }; command("Hide these stories", symbol: "eye-slash") { hideStories(x) } } }
+}.padding(phone_ ? 14 : 10, 0) }.height(w + 9 + 21).padding(bottom: 7) } }
+
+/// A story, large. On a computer it stands in the middle, on a phone it is the whole screen.
+component watch_() {
+    let w = watch; let m = w.item; let W = phone_ ? win.width : min(win.width - 40, (win.height - 48) * 9 / 16); let H = phone_ ? win.height : win.height - 48; let d = m?.media
+    stack { stack { gap() }.fill().background(phone_ ? #000000 : #000000d8).onTap { if not phone_ { unwatch() } }
+    stack {
+        if m == none { stack { ring(none, 34) }.fill().background(#111113) }
+        else if m.kind == "other" { stack { text("This can be seen only in Telegram’s own app", z(15)).weight(600).color(#ffffff).align(.center).maxWidth(W - 60) }.fill().background(#1d3b53) }
+        else { let k = min(W / max(1, d.w), H / max(1, d.h)); stack { if d.here == true and m.kind == "film" { image("live:telegram").frame(round(d.w * k), round(d.h * k)) } else if (d.here == true and m.kind == "photo" ? d.path : d.thumb ?? "") != "" { photo(d.here == true and m.kind == "photo" ? d.path : d.thumb).frame(round(d.w * k), round(d.h * k)) }; if d.here != true { if d.lost == true { small("No longer there").color(#ffffff) } else { ring((d.part ?? 0) > 0 ? d.part : none, 36) } } }.fill().background(#000000) }
+        row(gap: 0) { stack { gap() }.width(W * 0.32).fillHeight().onTap { move1(-1) }; stack { gap() }.fill().onTap { move1(1) } }.fill()
+        stack { gap() }.frame(W, (phone_ ? app.top : 0) + 96).background(gradient(#00000080, #00000000)).at(0, 0)
+        column(gap: 10, align: .fill) {
+            row(gap: 4) { let n = w.ids.count; for i in 0..n { stack { row(gap: 0) { stack { gap() }.height(3).background(#ffffff).width(i < w.i ? (W - 24) / n : i == w.i ? (W - 24) / n * min(1, w.t) : 0).still(); gap() } }.height(3).round(2).clip().background(#ffffff50).fillWidth() } }
+            row(gap: 9) { if phone_ { stack { symbol("arrow-left", 22).color(#ffffff) }.size(34, 40).press(0.9).onTap { unwatch() } }; row(gap: 9) { face(w.id, w.pic, w.name, w.tint, 36, w.kind); column(gap: 0) { text(w.name, z(14)).weight(600).color(#ffffff).lines(1); if m != none { row(gap: 5) { text(fullTime(m.time), z(11.5)).color(#ffffffc0); if m.close { symbol("star.fill", 11).color(#4cc38a) } } } } }.fillWidth().onTap { if not w.mine { let id = w.id; unwatch(); go_("chats"); go(id) } }
+                bright(w.held ? "play.fill" : "pause.fill", w.held ? "Play" : "Pause") { w.held = not w.held }
+                if m != none and w.mine { bright("trash", "Delete") { storyGone() } } else if not w.mine { stack { symbol("dots-three-vertical.bold", z(18)).color(#ffffff) }.size(36, 36).round(18).background(#ffffff22).press(0.9).menu { command("Write a message", symbol: "chat-circle") { let id = w.id; unwatch(); go_("chats"); go(id) }; command("Hide these stories", symbol: "eye-slash") { let r = [id: w.id, name: w.name]; unwatch(); hideStories(r) } } }
+                if not phone_ { bright("x", "Close") { unwatch() } } }
+        }.padding(left: 12, right: 12, top: (phone_ ? app.top : 0) + 8).at(0.5, 0).width(W)
+        column(gap: 10, align: .center) {
+            if m != none and m.text != "" { rich(m.rich ?? [[text: m.text]], z(14), color: #ffffff) { u in let y = u; unwatch(); link_(y) }.align(.center).padding(14, 8).round(12).background(#00000080).maxWidth(W - 32) }
+            if m != none and w.mine { row(gap: 8) { symbol("eye", z(16)).color(#ffffff); text(m.views == 0 ? t("Nobody has seen it yet") : t(m.views == 1 ? "Seen by one" : "Seen by {}", m.views), z(13.5)).weight(600).color(#ffffff); if m.hearts > 0 { symbol("heart.fill", z(14)).color(#ff5a6e); text(m.hearts, z(13.5)).weight(600).color(#ffffff) } }.padding(18, 11).round(22).background(#00000080).press(0.96).onTap { if m.views > 0 and m.mayLook { storySeen() } } }
+            else if m != none {
+                if w.react { row(gap: 3) { for s in ["❤", "😂", "😮", "😢", "👍", "🔥", "🎉"] { let e = s; stack { text(shown_(e), z(25)) }.size(z(40), z(40)).press(1.3).onTap { storyLike(e) } } }.padding(6, 2).round(26).background(#000000a0).enter(.up) }
+                row(gap: 8) {
+                    if m.mayReply { row(gap: 0) { field($w.text, hint: "Reply privately…", bare: true, onEnter: { storySay(w.text) }).fillWidth(); stack { symbol("smiley", z(19)).color(.text2) }.size(38, 44).press(0.88).onTap { w.react = not w.react } }.padding(left: 17, right: 4).height(z(41)).round(24).background(app.dark ? #1c242de8 : #fffffff0).fillWidth() } else { gap() }
+                    if w.text.trim() != "" { stack { symbol("paper-plane-right.fill", z(17)).color(#ffffff) }.size(z(41), z(41)).round(24).background(#2a9fe0).press(0.86).enter(.pop).onTap { storySay(w.text) } } else { stack { symbol(m.liked ? "heart.fill" : "heart", z(20)).color(m.liked ? #ff5a6e : #ffffff) }.size(z(41), z(41)).round(24).background(#00000080).press(1.25).onTap { storyLike() } }
+                }.padding(10, 0).width(W)
+            }
+        }.padding(bottom: (phone_ ? app.bottom : 4) + 10).at(0.5, 1)
+    }.frame(W, H).round(phone_ ? 0 : 14).clip()
+    }.fill().key("escape") { unwatch() }.key("left") { move1(-1) }.key("right") { move1(1) }.key("space") { w.held = not w.held }.enter(.fade).exit(.fade)
+}
+component storySheet(f) { let pic = fileKind(f.path.ext) == "image"; let W = phone_ ? win.width : 420
+    sheet(close: { form = none }, width: W) {
+        heading("New story")
+        stack { if pic { image(f.path, fit: true).frame(min(W - 44, 300), phone_ ? 330 : 360) } else { column(gap: 9, align: .center) { symbol("film-slate.fill", 54).color(.text3); text(f.path.name, z(13)).weight(600).lines(1); small((files.info(f.path)?.size ?? 0).bytes()) } } }.height(phone_ ? 330 : 360).fillWidth().round(14).clip().background(.field)
+        composer($f.text, hint: "Add a caption", lines: 4).padding(14, z(8)).round(z(12)).background(.field)
+        segment(["all", "contacts", "friends"].map({ [id: it, name: t(WHO[it])] }), $f.who)
+        small("It is shown for 24 hours. Of a film the first minute is used.")
+        askRow(f, "Post", { spawn { postStory(f) } })
+    } }

@@ -38,4 +38,3 @@ component mePage() { column(gap: 0, align: .fill) { mePageTop()
 func tidy(days) { if not confirm((phone_ ? "Remove the files from this phone?" : "Remove the files from this computer?"), "They are still at Telegram.", yes: "Remove", red: true) { return }; try { ask("tidy", [days: days]); store_ = ask("room") } catch e { oops(e) } }
 
 component toast() { let r = remark; row(gap: 10) { if r.bad { symbol("warning.fill", z(16)).color(#ff9f0a) }; text(r.text, z(13)).weight(550).lines(3).maxWidth(420); if r.act != none { button(r.act, style: .tint) { let f = r.run; remark = none; f() } } }.padding(16, 10).round(10).glass(.panel).border(.line, 1).shadow(20, 8) }
-func back_() { let k = set_.back; return k == "tint" ? .accent.fade(0.08) : k == "sky" ? (app.dark ? #10202e : #dcecf7) : k == "dusk" ? (app.dark ? #221a2c : #efe6f6) : .window }
