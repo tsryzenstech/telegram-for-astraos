@@ -1,7 +1,7 @@
 {
   "id": "telegram-for-astraos",
   "name": "Telegram (for astraOS)",
-  "version": "1.4",
+  "version": "1.5",
   "author": "ryzen's tech!",
   "about": "Your Telegram chats, groups and channels on astraOS, on computers and phones. Unofficial app, not affiliated with Telegram FZ-LLC. Made with TDLib by Aliaksei Levin and Arseny Smirnov.",
   "icon": "icon.png",
@@ -26,5 +26,6 @@
     "files",
     "microphone"
   ],
-  "system": "27.1"
+  "system": "27.1",
+  "links": ["t.me", "telegram.me"]
 }

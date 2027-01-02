@@ -67,6 +67,11 @@ made unpacked in `build/engine-x86_64` and `build/engine-aarch64`,
 
 makes the package. `TELEGRAM_DEMO=1` starts the app with invented people and without any connection.
 
+## Links
+
+Addresses of `t.me` that are tapped in another app open here, at the right place; links to other services open in
+their app, when one is installed.
+
 ## Licence
 
 GNU GPL, version 3 or later. TDLib is under the Boost Software License 1.0. The icon belongs to Telegram
